@@ -13,3 +13,4 @@ data/
 zero_leak_complete_specification_claude_prompt.md
 
 .vercel/
+.vercel

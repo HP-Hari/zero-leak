@@ -2,6 +2,8 @@
 
 [![CI](https://github.com/HP-Hari/zero-leak/actions/workflows/ci.yml/badge.svg)](https://github.com/HP-Hari/zero-leak/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
+**Live demo: https://zero-leak-omega.vercel.app**
+
 **A monitoring tool that flags suspicious pipeline segments and prioritises field inspections, using acoustic and flow signals plus a trained ML model.**
 IEEE ComSoc *Takeoff to Tech* · Challenge 03 · SDG 6 (Clean Water & Sanitation) · SDG 9 (Industry, Innovation & Infrastructure)
 

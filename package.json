@@ -8,7 +8,7 @@
     "dev": "concurrently -n api,web -c cyan,magenta \"npm --prefix backend run dev\" \"npm --prefix frontend run dev\"",
     "test": "npm --prefix backend test",
     "build": "npm --prefix frontend run build",
-    "build:api": "frontend/node_modules/.bin/esbuild scripts/vercel-api.ts --bundle --platform=node --target=node20 --format=cjs --outfile=api/index.js --footer:js=\"module.exports=module.exports.default||module.exports;\" --log-level=warning"
+    "build:api": "frontend/node_modules/.bin/esbuild scripts/vercel-api.ts --bundle --platform=node --target=node20 --format=cjs --outfile=backend/vercel-app.cjs --footer:js=\"module.exports=module.exports.default||module.exports;\" --log-level=warning"
   },
   "devDependencies": {
     "concurrently": "^9.1.0"
