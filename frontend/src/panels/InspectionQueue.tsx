@@ -51,7 +51,7 @@ export default function InspectionQueue({ segments, verdicts, selectedId, inspec
           <ClipboardList size={16} className="text-blue-600" /> Ranked Inspection Queue
           {activeIds.length > 0 && <span className="rounded-full bg-red-600 px-2 py-0.5 text-[11px] font-bold text-white tabular-nums">{activeIds.length}</span>}
         </h2>
-        <span className="text-[11px] text-slate-500">Only segments that need attention · most urgent first</span>
+        <span className="text-[11px] text-slate-500">Problems only · most urgent first</span>
       </header>
 
       <ol className="flex-1 space-y-2 overflow-auto p-3" aria-live="polite">

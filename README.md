@@ -16,7 +16,7 @@ Runs 100% offline: no API keys, no cloud services.
 | Simulated pressure, flow and vibration time series for **5–6 segments** | 6 mains (S1–S6) in 3 zones, each with its own simulated sensors sampled 4× per second (`shared/network.ts`) |
 | Simple moving-average filter | 5-sample moving average on every signal. The charts show raw (dotted) vs smoothed (solid) |
 | Rule-based leak-likelihood score from pressure drop, flow mismatch, vibration rise | Leak score 0–100 per segment (shown as a number and a bar), computed by the rule engine in `shared/physics.ts` |
-| **Zone or segment view** | **Network · Zone View**: 3 zone columns, 6 live segment tiles with verdict, score and score trend |
+| **Zone or segment view** | **Network view**: all 6 segments as one connected, full-size pipe network grouped into 3 zone mains |
 | **Ranked inspection queue** | **Ranked Inspection Queue**: lists **only segments with a problem**. Each alert **pops in** when the model is sure and **slides out** when the segment is back to normal. The order (bursts → gradual leaks → sensor faults, then by when the alert began) stays still in between. Healthy segments show as a calm "All clear" row. Each alert has a recommended action, dig location and "Mark inspected" (saved on the server; cleared automatically once the segment is fixed) |
 | Demonstrate normal, gradual leak, sudden burst | **Demo** buttons: Normal day · Gradual leak (S3) · Sudden burst (S6) · Sensor drift (S5, bonus) |
 | **List the signals behind each alert** | Signal chips on every queue item and in the diagnosis, e.g. "Pressure ↓ 12.7%", "Flow loss 13.7 L/s", "Vibration ↑ 50%", "Sudden jump" |
@@ -31,9 +31,8 @@ On top of the brief, a trained **Random Forest** gives each segment a verdict (N
 | Part | What it does |
 |---|---|
 | **Header** | Play / Pause, demo scenarios, the model accuracy badge (opens **Model quality**: accuracy, precision, recall, F1, what it got right and wrong, what it pays attention to), **Retrain ML Model** |
-| **Zone View** | All 6 pipelines drawn live, grouped by zone: flowing water, a crack with wet soil, a burst jet, or a drifting gauge, plus verdict and leak score. Click one to open its detailed cutaway below. New alerts pulse and pop a toast |
+| **Network view** | One connected cutaway of the whole network: pump → distribution header → three zone mains (Zone A: S1→S2, Zone B: S4→S3, Zone C: S5→S6), every segment drawn full-size with iron walls, flanges, flowing water, pressure gauges, flowmeters and hydrophones, plus its ML verdict and leak score. Cracks seep and soak the soil, bursts blow a jet upward, drifting gauges glow amber, and the estimated vs actual leak position is marked. Click a segment to select it; click it again to place a breach |
 | **Inspection Queue** | Alerts only, ranked by urgency, with ML verdict + confidence, recommended action ("Dispatch a crew now: dig ≈ 320 m from sensor A", "Schedule an inspection", "Recalibrate the pressure sensor (no digging)"), leak score and signal chips |
-| **Cutaway view** (selected segment) | Realistic buried water main: road, soil, gravel trench, iron pipe with flanges, pump, pressure gauges, flowmeters and hydrophones. Flowing water; a crack seeps and soaks the soil, a burst blows a jet through the road; leak noise travels to both sensors; the estimated vs actual leak position is marked. Click the pipe or use the sliders to create your own leak (sandbox); **Repair segment** fixes just that pipe |
 | **ML Diagnosis** | What the model says, how confident it is, a one-line explanation, the action, the estimated leak location, the signals behind the alert, and the probability of each outcome |
 | **Signals & Replay** | Per-segment charts with replay |
 
@@ -156,8 +155,8 @@ shared/    physics.ts (pipe model + rule engine) · network.ts (6-segment simula
            insights.ts (plain-language signals/actions)
            dataset.ts (4,000-sample generator) · forest.ts (Random Forest + metrics)
 backend/   src/{app.ts, ml.ts, store.ts, server.ts} · tests/{physics, ml, network, stabilizer, api}.test.ts
-frontend/  src/App.tsx · lab/{useNetwork.ts, PipeCanvas.tsx, ControlBar.tsx}
-           panels/{ZoneView, InspectionQueue, DiagnosisCard, SignalsReplay, ModelQuality}.tsx
+frontend/  src/App.tsx · lab/{useNetwork.ts, NetworkCanvas.tsx, ControlBar.tsx}
+           panels/{InspectionQueue, DiagnosisCard, SignalsReplay, ModelQuality}.tsx
 docs/      architecture.md · ai-disclosure.md
 ```
 

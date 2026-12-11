@@ -3,14 +3,13 @@ import { useCallback, useEffect, useState } from 'react';
 import { LABEL_TEXT } from '../../shared/insights.ts';
 import { api, type ModelInfo } from './api';
 import ControlBar from './lab/ControlBar';
-import PipeCanvas from './lab/PipeCanvas';
+import NetworkCanvas from './lab/NetworkCanvas';
 import { SCENARIOS, useNetwork } from './lab/useNetwork';
 import { BAR_COLOR } from './labels';
 import DiagnosisCard from './panels/DiagnosisCard';
 import InspectionQueue from './panels/InspectionQueue';
 import ModelQuality from './panels/ModelQuality';
 import SignalsReplay from './panels/SignalsReplay';
-import ZoneView from './panels/ZoneView';
 
 export default function App() {
   const [model, setModel] = useState<ModelInfo | null>(null);
@@ -156,28 +155,32 @@ export default function App() {
 
       {error && <div className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 ring-1 ring-red-200">{error}</div>}
 
-      {/* Row 1: zone view + ranked queue */}
+      {/* Row 1: the connected network (all six full-size pipes) + ranked queue */}
       <section className="grid gap-3 xl:grid-cols-12">
-        <div className="xl:col-span-7">
-          <ZoneView segments={net.segments} verdicts={net.verdicts} selectedId={net.selectedId} inspected={inspected} lastAlertAt={net.lastAlertAt} playing={net.playing} onSelect={net.select} />
+        <div className="card p-3 xl:col-span-8">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2 px-1">
+            <h2 className="text-sm font-semibold text-slate-900">Network · pump → distribution header → 3 zone mains (6 segments)</h2>
+            <span className="text-[11px] text-slate-500">Click a segment to select it · click the selected segment again to place a breach</span>
+          </div>
+          <NetworkCanvas
+            segments={net.segments}
+            verdicts={net.verdicts}
+            selectedId={net.selectedId}
+            playing={net.playing}
+            resetToken={net.resetToken}
+            onSelect={net.select}
+            onPlace={(_id, m) => net.placeBreach(m)}
+          />
         </div>
-        <div className="h-[520px] xl:col-span-5 xl:h-auto">
+        <div className="h-[560px] xl:col-span-4 xl:h-auto">
           <InspectionQueue segments={net.segments} verdicts={net.verdicts} selectedId={net.selectedId} inspected={inspected} onSelect={net.select} onInspect={inspect} />
         </div>
       </section>
 
-      {/* Row 2: selected segment cutaway */}
-      <section className="flex flex-col gap-2">
-        <div className="h-[380px]">
-          <PipeCanvas
-            title={`${seg.meta.id} ${seg.meta.name} · ${seg.meta.zone}`}
-            params={seg.params}
-            reading={seg.reading}
-            ev={seg.ev}
-            playing={net.playing}
-            resetToken={net.resetToken}
-            onPlace={net.placeBreach}
-          />
+      {/* Controls for the selected segment */}
+      <section className="flex flex-col gap-1">
+        <div className="px-1 text-xs font-semibold text-slate-600">
+          Controls for {seg.meta.id} {seg.meta.name} ({seg.meta.zone})
         </div>
         <ControlBar params={seg.params} playing={net.playing} onChange={net.updateSelected} onStep={net.step} onSave={saveRun} onRepair={net.repairSelected} savedCount={savedCount} />
       </section>
