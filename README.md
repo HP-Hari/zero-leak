@@ -1,5 +1,7 @@
 # Zero Leak 💧
 
+[![CI](https://github.com/HP-Hari/zero-leak/actions/workflows/ci.yml/badge.svg)](https://github.com/HP-Hari/zero-leak/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 **A monitoring tool that flags suspicious pipeline segments and prioritises field inspections, using acoustic and flow signals plus a trained ML model.**
 IEEE ComSoc *Takeoff to Tech* · Challenge 03 · SDG 6 (Clean Water & Sanitation) · SDG 9 (Industry, Innovation & Infrastructure)
 
@@ -15,10 +17,12 @@ Runs 100% offline: no API keys, no cloud services.
 | Simple moving-average filter | 5-sample moving average on every signal. The charts show raw (dotted) vs smoothed (solid) |
 | Rule-based leak-likelihood score from pressure drop, flow mismatch, vibration rise | Leak score 0–100 per segment (shown as a number and a bar), computed by the rule engine in `shared/physics.ts` |
 | **Zone or segment view** | **Network · Zone View**: 3 zone columns, 6 live segment tiles with verdict, score and score trend |
-| **Ranked inspection queue** | **Ranked Inspection Queue**: most urgent first (by ML risk), with the recommended action and dig location, plus "Mark inspected" (saved on the server) |
+| **Ranked inspection queue** | **Ranked Inspection Queue**: lists **only segments with a problem**. Each alert **pops in** when the model is sure and **slides out** when the segment is back to normal. The order (bursts → gradual leaks → sensor faults, then by when the alert began) stays still in between. Healthy segments show as a calm "All clear" row. Each alert has a recommended action, dig location and "Mark inspected" (saved on the server; cleared automatically once the segment is fixed) |
 | Demonstrate normal, gradual leak, sudden burst | **Demo** buttons: Normal day · Gradual leak (S3) · Sudden burst (S6) · Sensor drift (S5, bonus) |
 | **List the signals behind each alert** | Signal chips on every queue item and in the diagnosis, e.g. "Pressure ↓ 12.7%", "Flow loss 13.7 L/s", "Vibration ↑ 50%", "Sudden jump" |
 | Optional: replay with a chart per segment | **Signals & Replay**: per-segment pressure, water-loss, vibration and score charts with Replay and a scrubber over the last 5 minutes |
+
+Verdicts are **debounced**: a new verdict must hold for about 1 s (½ s for a burst) before the UI changes, so momentary sensor noise never flickers an alert.
 
 On top of the brief, a trained **Random Forest** gives each segment a verdict (Normal / Gradual leak / Sudden burst / Sensor fault) with a confidence level. The UI shows **results, not formulas**: the verdict, how sure the model is, what it means, and what to do.
 
@@ -28,8 +32,8 @@ On top of the brief, a trained **Random Forest** gives each segment a verdict (N
 |---|---|
 | **Header** | Play / Pause, demo scenarios, the model accuracy badge (opens **Model quality**: accuracy, precision, recall, F1, what it got right and wrong, what it pays attention to), **Retrain ML Model** |
 | **Zone View** | 6 segment tiles grouped by zone. Click one to open it below. New alerts pulse and pop a toast |
-| **Inspection Queue** | Ranked, with ML verdict + confidence, recommended action ("Dispatch a crew now: dig ≈ 320 m from sensor A", "Schedule an inspection", "Recalibrate the pressure sensor (no digging)"), leak score and signal chips |
-| **Cutaway view** (selected segment) | Realistic buried water main: road, soil, gravel trench, iron pipe with flanges, pump, pressure gauges, flowmeters and hydrophones. Flowing water; a crack seeps and soaks the soil, a burst blows a jet through the road; leak noise travels to both sensors; the estimated vs actual leak position is marked. Click the pipe or use the sliders to create your own leak (sandbox) |
+| **Inspection Queue** | Alerts only, ranked by urgency, with ML verdict + confidence, recommended action ("Dispatch a crew now: dig ≈ 320 m from sensor A", "Schedule an inspection", "Recalibrate the pressure sensor (no digging)"), leak score and signal chips |
+| **Cutaway view** (selected segment) | Realistic buried water main: road, soil, gravel trench, iron pipe with flanges, pump, pressure gauges, flowmeters and hydrophones. Flowing water; a crack seeps and soaks the soil, a burst blows a jet through the road; leak noise travels to both sensors; the estimated vs actual leak position is marked. Click the pipe or use the sliders to create your own leak (sandbox); **Repair segment** fixes just that pipe |
 | **ML Diagnosis** | What the model says, how confident it is, a one-line explanation, the action, the estimated leak location, the signals behind the alert, and the probability of each outcome |
 | **Signals & Replay** | Per-segment charts with replay |
 
@@ -124,9 +128,21 @@ Malformed JSON → 400; unknown endpoints → 404. The server never crashes on b
   ✔ Chapter 4 · −22% transducer drift, intact pipe → SENSOR_FAULT (not a leak)
   ✔ a slowly growing crack that passes 70 becomes CRITICAL_LEAK, not a burst
 ✔ Storyboard chapters
-ℹ tests 23
-ℹ suites 6
-ℹ pass 23
+▶ Verdict stabiliser (no flicker)
+  ✔ ignores a one-tick blip
+  ✔ switches only after a new label wins for 4 ticks (1 s), and records when
+  ✔ reacts to a burst faster (2 ticks)
+  ✔ alternating noise between two labels never changes what is shown
+✔ Verdict stabiliser (no flicker)
+▶ Alert queue ordering
+  ✔ lists only abnormal segments: bursts first, then by when the alert started
+✔ Alert queue ordering
+▶ Segment repair
+  ✔ repairing a burst segment returns it to NORMAL without touching the others
+✔ Segment repair
+ℹ tests 29
+ℹ suites 9
+ℹ pass 29
 ℹ fail 0
 ℹ cancelled 0
 ℹ skipped 0
@@ -136,12 +152,17 @@ Malformed JSON → 400; unknown endpoints → 404. The server never crashes on b
 ## Project layout
 
 ```
-shared/    physics.ts (pipe model + rule engine) · network.ts (6-segment simulator + ranking) · insights.ts (plain-language signals/actions)
+shared/    physics.ts (pipe model + rule engine) · network.ts (6-segment simulator) · stabilizer.ts (debounced verdicts + alert order)
+           insights.ts (plain-language signals/actions)
            dataset.ts (4,000-sample generator) · forest.ts (Random Forest + metrics)
-backend/   src/{app.ts, ml.ts, store.ts, server.ts} · tests/{physics, ml, network, api}.test.ts
+backend/   src/{app.ts, ml.ts, store.ts, server.ts} · tests/{physics, ml, network, stabilizer, api}.test.ts
 frontend/  src/App.tsx · lab/{useNetwork.ts, PipeCanvas.tsx, ControlBar.tsx}
            panels/{ZoneView, InspectionQueue, DiagnosisCard, SignalsReplay, ModelQuality}.tsx
 docs/      architecture.md · ai-disclosure.md
 ```
 
 All data is synthetic, generated by seeded pseudo-random physics simulation. No real utility or personal data is used.
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).

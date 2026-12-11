@@ -21,3 +21,18 @@ body {
 input[type='range'] {
   accent-color: #2563eb;
 }
+
+/* Inspection queue: alerts pop in, resolved ones slide out */
+@keyframes queue-in {
+  0% { opacity: 0; transform: translateY(-8px) scale(0.97); box-shadow: 0 0 0 0 var(--pop); }
+  45% { opacity: 1; transform: none; box-shadow: 0 0 0 6px color-mix(in srgb, var(--pop) 35%, transparent); }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+@keyframes queue-out {
+  to { opacity: 0; transform: translateX(24px); }
+}
+.queue-in { animation: queue-in 0.7s ease-out; }
+.queue-out { animation: queue-out 0.45s ease-in forwards; }
+@media (prefers-reduced-motion: reduce) {
+  .queue-in, .queue-out { animation: none; }
+}

@@ -67,6 +67,16 @@ export default function App() {
     }
   }, []);
 
+  // When a segment is back to normal, its inspection is done: clear the flag so a new incident needs a fresh one.
+  useEffect(() => {
+    for (const [id, verdict] of Object.entries(net.verdicts)) {
+      if (verdict.label === 'NORMAL' && inspected[id]) {
+        setInspected((m) => ({ ...m, [id]: false }));
+        api.inspect(id, false).catch(() => {});
+      }
+    }
+  }, [net.verdicts, inspected]);
+
   const saveRun = useCallback(async () => {
     if (!seg.ev || !v) return;
     try {
@@ -169,7 +179,7 @@ export default function App() {
             onPlace={net.placeBreach}
           />
         </div>
-        <ControlBar params={seg.params} playing={net.playing} onChange={net.updateSelected} onStep={net.step} onSave={saveRun} savedCount={savedCount} />
+        <ControlBar params={seg.params} playing={net.playing} onChange={net.updateSelected} onStep={net.step} onSave={saveRun} onRepair={net.repairSelected} savedCount={savedCount} />
       </section>
 
       {/* Row 3: ML diagnosis + signals replay */}
@@ -183,7 +193,7 @@ export default function App() {
       </section>
 
       {/* New-alert toasts */}
-      <div className="pointer-events-none fixed top-20 right-4 z-40 flex w-80 flex-col gap-2">
+      <div className="pointer-events-none fixed right-4 bottom-4 z-40 flex w-80 flex-col-reverse gap-2">
         {net.alerts.map((a) => (
           <button
             key={a.key}

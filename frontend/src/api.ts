@@ -43,5 +43,6 @@ export const api = {
   saveRun: (r: RunPayload) => call<{ id: number }>('/runs', { method: 'POST', body: JSON.stringify(r) }),
   runs: () => call<unknown[]>('/runs'),
   segments: () => call<SegmentInfo[]>('/segments'),
-  inspect: (id: string) => call<{ id: string; inspected: boolean }>(`/segments/${id}/inspect`, { method: 'PATCH', body: '{}' }),
+  inspect: (id: string, inspected?: boolean) =>
+    call<{ id: string; inspected: boolean }>(`/segments/${id}/inspect`, { method: 'PATCH', body: JSON.stringify(inspected === undefined ? {} : { inspected }) }),
 };

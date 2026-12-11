@@ -1,16 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { argmax, predictProba } from '../../../shared/forest.ts';
-import { NetworkSim, type Scenario, type SegmentState } from '../../../shared/network.ts';
-import { CLASSES, TICK_SECONDS, type MlClass, type PipeParams } from '../../../shared/physics.ts';
+import { predictProba } from '../../../shared/forest.ts';
+import { NetworkSim, SEGMENT_IDS, type Scenario } from '../../../shared/network.ts';
+import { TICK_SECONDS, type MlClass, type PipeParams } from '../../../shared/physics.ts';
+import { VerdictStabilizer, type StableVerdict } from '../../../shared/stabilizer.ts';
 import type { ModelInfo } from '../api';
 
-export interface MlVerdict {
-  label: MlClass;
-  probabilities: number[];
-  confidence: number;
-  /** Probability that something is wrong (1 − P(normal)). */
-  risk: number;
-}
+export type MlVerdict = StableVerdict;
 
 export interface Alert {
   key: number;
@@ -21,21 +16,15 @@ export interface Alert {
 }
 
 export const SCENARIOS: { id: Scenario; title: string; caption: string }[] = [
-  { id: 'normal', title: 'Normal day', caption: 'All six segments run normally. The model sees nothing to inspect.' },
-  { id: 'gradual', title: 'Gradual leak', caption: 'A small crack opens on S3 South Loop and slowly grows. Watch it climb the inspection queue.' },
-  { id: 'burst', title: 'Sudden burst', caption: 'The Old Town Line (S6) bursts. It jumps straight to the top of the queue as an urgent dispatch.' },
+  { id: 'normal', title: 'Normal day', caption: 'All six segments run normally. The inspection queue is empty: nothing to inspect.' },
+  { id: 'gradual', title: 'Gradual leak', caption: 'A small crack opens on S3 South Loop and slowly grows. It pops into the inspection queue once the model is sure.' },
+  { id: 'burst', title: 'Sudden burst', caption: 'The Old Town Line (S6) bursts. It pops straight to the top of the queue as an urgent dispatch.' },
   { id: 'drift', title: 'Sensor drift', caption: 'The pressure gauge on S5 West Connector starts reading low. The model flags a faulty sensor, not a leak, so nobody digs.' },
 ];
 
-function verdict(model: ModelInfo | null, s: SegmentState): MlVerdict | null {
-  if (!model || !s.ev) return null;
-  const probabilities = predictProba(model.forest, s.ev.features);
-  const i = argmax(probabilities);
-  return { label: CLASSES[i], probabilities, confidence: Math.min(1, probabilities[i]), risk: Math.min(1, 1 - probabilities[0]) };
-}
-
 export function useNetwork(model: ModelInfo | null) {
   const sim = useRef(new NetworkSim());
+  const stabilizers = useRef(Object.fromEntries(SEGMENT_IDS.map((id) => [id, new VerdictStabilizer()])));
   const [, setFrame] = useState(0);
   const [playing, setPlaying] = useState(true);
   const [scenario, setScenario] = useState<Scenario | null>('normal');
@@ -49,24 +38,28 @@ export function useNetwork(model: ModelInfo | null) {
   const prevLabels = useRef<Record<string, MlClass>>({});
   const alertKey = useRef(0);
 
+  /** Run the forest on every segment and feed the result through its stabiliser. */
   const score = useCallback(() => {
+    const m = modelRef.current;
+    if (!m) return;
     const out: Record<string, MlVerdict> = {};
     const fresh: Alert[] = [];
+    const tick = sim.current.samples;
     for (const s of sim.current.segments) {
-      const v = verdict(modelRef.current, s);
-      if (!v) continue;
+      if (!s.ev) continue;
+      const v = stabilizers.current[s.meta.id].update(predictProba(m.forest, s.ev.features), tick);
       out[s.meta.id] = v;
       const prev = prevLabels.current[s.meta.id];
-      if (prev && prev !== v.label && v.label !== 'NORMAL' && v.confidence >= 0.6) {
+      if (prev !== undefined && prev !== v.label && v.label !== 'NORMAL') {
         fresh.push({ key: ++alertKey.current, id: s.meta.id, name: s.meta.name, label: v.label, confidence: v.confidence });
       }
-      if (v.confidence >= 0.6) prevLabels.current[s.meta.id] = v.label;
+      prevLabels.current[s.meta.id] = v.label;
     }
     setVerdicts(out);
     if (fresh.length) {
       setAlerts((a) => [...fresh, ...a].slice(0, 3));
       const now = Date.now();
-      setLastAlertAt((m) => ({ ...m, ...Object.fromEntries(fresh.map((f) => [f.id, now])) }));
+      setLastAlertAt((map) => ({ ...map, ...Object.fromEntries(fresh.map((f) => [f.id, now])) }));
       for (const f of fresh) setTimeout(() => setAlerts((a) => a.filter((x) => x.key !== f.key)), 6000);
     }
   }, []);
@@ -83,26 +76,25 @@ export function useNetwork(model: ModelInfo | null) {
     return () => clearInterval(t);
   }, [playing, step]);
 
+  // A new model starts every segment's verdict afresh.
   useEffect(() => {
+    Object.values(stabilizers.current).forEach((s) => s.reset());
     score();
   }, [model, score]);
 
-  const runScenario = useCallback(
-    (sc: Scenario) => {
-      sim.current.apply(sc);
-      setScenario(sc);
-      if (sc === 'normal') {
-        prevLabels.current = {};
-        setAlerts([]);
-      } else {
-        const target = { gradual: 'S3', burst: 'S6', drift: 'S5' }[sc];
-        setSelectedId(target);
-      }
-      setResetToken((t) => t + 1);
-      setPlaying(true);
-    },
-    [],
-  );
+  const runScenario = useCallback((sc: Scenario) => {
+    sim.current.apply(sc);
+    setScenario(sc);
+    if (sc === 'normal') {
+      Object.values(stabilizers.current).forEach((s) => s.reset());
+      prevLabels.current = {};
+      setAlerts([]);
+    } else {
+      setSelectedId({ gradual: 'S3', burst: 'S6', drift: 'S5' }[sc]);
+    }
+    setResetToken((t) => t + 1);
+    setPlaying(true);
+  }, []);
 
   const updateSelected = useCallback(
     (patch: Partial<PipeParams>) => {
@@ -112,6 +104,13 @@ export function useNetwork(model: ModelInfo | null) {
     },
     [selectedId],
   );
+
+  const repairSelected = useCallback(() => {
+    sim.current.repair(selectedId);
+    setScenario(null);
+    setResetToken((t) => t + 1);
+    setFrame((f) => f + 1);
+  }, [selectedId]);
 
   const placeBreach = useCallback(
     (meters: number) => {
@@ -139,6 +138,7 @@ export function useNetwork(model: ModelInfo | null) {
     scenario,
     runScenario,
     updateSelected,
+    repairSelected,
     placeBreach,
     step,
     resetToken,

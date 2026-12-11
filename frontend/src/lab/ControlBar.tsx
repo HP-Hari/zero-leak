@@ -1,4 +1,4 @@
-import { Gauge, MousePointerClick, Save, StepForward } from 'lucide-react';
+import { Gauge, Hammer, MousePointerClick, Save, StepForward } from 'lucide-react';
 import type { PipeParams } from '../../../shared/physics.ts';
 
 interface Props {
@@ -7,6 +7,7 @@ interface Props {
   onChange: (patch: Partial<PipeParams>) => void;
   onStep: () => void;
   onSave: () => void;
+  onRepair: () => void;
   savedCount: number;
 }
 
@@ -21,7 +22,7 @@ function Slider({ label, value, display, min, max, step, onChange }: { label: st
   );
 }
 
-export default function ControlBar({ params: p, playing, onChange, onStep, onSave, savedCount }: Props) {
+export default function ControlBar({ params: p, playing, onChange, onStep, onSave, onRepair, savedCount }: Props) {
   return (
     <div className="card flex flex-wrap items-end gap-x-6 gap-y-2 px-4 py-2.5">
       <Slider label="Pipe length" value={p.length} display={`${p.length} m`} min={200} max={1000} step={10} onChange={(v) => onChange({ length: v })} />
@@ -37,6 +38,14 @@ export default function ControlBar({ params: p, playing, onChange, onStep, onSav
         <Gauge size={14} /> {p.drift > 0 ? 'Sensor drift ON (−22%)' : 'Make pressure sensor drift'}
       </button>
       <div className="flex items-center gap-2">
+        <button
+          onClick={onRepair}
+          disabled={p.breachSize === 0 && p.drift === 0}
+          className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-500 disabled:bg-slate-100 disabled:text-slate-400"
+          title="Seal the breach and recalibrate the sensor on this segment only"
+        >
+          <Hammer size={14} /> Repair segment
+        </button>
         {!playing && (
           <button onClick={onStep} className="inline-flex items-center gap-1 rounded-lg px-2.5 py-2 text-xs font-semibold text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50" title="Advance one 250 ms sample">
             <StepForward size={14} /> Step

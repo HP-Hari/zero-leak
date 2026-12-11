@@ -124,6 +124,14 @@ export class NetworkSim {
     s.engine.reset();
   }
 
+  /** Field repair of one segment: breach sealed, sensor recalibrated, scripted incident stopped. */
+  repair(id: string) {
+    const s = this.get(id);
+    if (!s) return;
+    s.params = { ...s.params, breachSize: 0, drift: 0 };
+    s.script = null;
+  }
+
   /** Manual edit of one segment (sandbox) — stops its scripted scenario. */
   setParams(id: string, patch: Partial<PipeParams>) {
     const s = this.get(id);

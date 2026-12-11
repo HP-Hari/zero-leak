@@ -2,11 +2,12 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { generateDataset } from '../../shared/dataset.ts';
 import { argmax, evaluate, predictProba, trainForest } from '../../shared/forest.ts';
-import { CLASSES } from '../../shared/physics.ts';
+import { CLASSES, mulberry32 } from '../../shared/physics.ts';
 
 describe('Random Forest', () => {
   it('learns a toy problem perfectly and returns probabilities that sum to 1', () => {
-    const X = Array.from({ length: 200 }, (_, i) => [i % 2, Math.random()]);
+    const rnd = mulberry32(11); // deterministic: no flaky test runs
+    const X = Array.from({ length: 200 }, (_, i) => [i % 2, rnd()]);
     const y = X.map((x) => x[0]);
     const f = trainForest(X, y, 2, { nTrees: 5, seed: 3 });
     const p = predictProba(f, [1, 0.5]);
