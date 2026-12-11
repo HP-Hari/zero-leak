@@ -20,6 +20,8 @@ export interface SegmentRow {
   parent_id: string | null;
   scenario: Scenario;
   scenario_step: number;
+  /** 1 = upstream valve open, 0 = closed (simulated shut-off). */
+  valve_open: number;
 }
 
 export interface ReadingRow {

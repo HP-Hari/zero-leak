@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, Clock, Droplets, MapPin, Truck, CheckCircle2 } from 'lucide-react';
+import { CheckCircle2, ChevronDown, ChevronRight, Clock, Droplets, MapPin, ShieldOff, Truck } from 'lucide-react';
 import { useState } from 'react';
 import { fmt, SEVERITY, SeverityPill } from '../severity';
 import type { SegmentEval } from '../types';
@@ -35,6 +35,7 @@ export default function InspectionQueue({ segments, selectedId, version, onSelec
           return (
             <li
               key={s.id}
+              data-tour={`queue-${s.id}`}
               className={`rounded-lg border p-3 transition ${s.id === selectedId ? 'border-sky-400 bg-slate-800' : 'border-slate-700 bg-slate-800/50 hover:border-slate-500'}`}
             >
               <div className="flex items-start gap-3">
@@ -62,6 +63,11 @@ export default function InspectionQueue({ segments, selectedId, version, onSelec
                   </div>
                   <div className="mt-2 flex flex-wrap items-center gap-2">
                     <SeverityPill severity={s.severity} />
+                    {s.isolated && (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-red-500/60 bg-red-500/10 px-2 py-0.5 text-[11px] font-semibold text-red-200">
+                        <ShieldOff size={12} /> Isolated: valve closed
+                      </span>
+                    )}
                     {s.hoursToCritical !== null && (
                       <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/60 bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-200">
                         <Clock size={12} /> Est. {s.hoursToCritical} hrs to critical burst

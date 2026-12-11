@@ -25,3 +25,22 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .pulse-burst, .flow-anim { animation: none; }
 }
+@keyframes sonar {
+  0% { transform: scale(0.4); opacity: 0.9; }
+  100% { transform: scale(3.2); opacity: 0; }
+}
+.sonar-ring {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: sonar 1.8s ease-out infinite;
+}
+.sonar-ring.delay { animation-delay: 0.9s; }
+@keyframes tour-glow {
+  0%, 100% { box-shadow: 0 0 0 9999px rgba(2, 6, 23, 0.62), 0 0 0 3px #38bdf8; }
+  50% { box-shadow: 0 0 0 9999px rgba(2, 6, 23, 0.62), 0 0 0 6px #38bdf8aa; }
+}
+.tour-spot { animation: tour-glow 1.6s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .sonar-ring, .tour-spot { animation: none; }
+  .tour-spot { box-shadow: 0 0 0 9999px rgba(2, 6, 23, 0.62), 0 0 0 3px #38bdf8; }
+}

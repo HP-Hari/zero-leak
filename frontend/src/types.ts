@@ -31,6 +31,8 @@ export interface SegmentEval {
   upstream_valve: string;
   parent_id: string | null;
   scenario: string;
+  valveOpen: boolean;
+  isolated: boolean;
   latestRaw: Reading | null;
   smoothed: Smoothed | null;
   features: { pressureDropPct: number; flowMismatchPct: number; vibrationRisePct: number };
@@ -69,6 +71,8 @@ export interface NetworkInfo {
     activeLeakAlerts: number;
     sensorFaults: number;
     totalLossLph: number;
+    waterSavedLph: number;
+    closedValves: string[];
     nrwCostInrPerDay: number;
     wastedEnergyKwhPerDay: number;
   };
@@ -84,6 +88,7 @@ export interface Isolation {
   stillActiveSegments: { id: string; name: string; zone: string }[];
   interruptedSupplyLps: number;
   isLeaking: boolean;
+  valveOpen: boolean;
 }
 
 export interface ManualReading {

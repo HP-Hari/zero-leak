@@ -47,7 +47,7 @@ export function expectedOfftake(parent: Pick<SegmentRow, 'baseline_flow'>, child
   return parent.baseline_flow * (1 - NORMAL_GAP) - children.reduce((s, c) => s + c.baseline_flow, 0);
 }
 
-type Evaluated = Omit<SegmentRow, 'inspected'> & Evaluation;
+type Evaluated = Omit<SegmentRow, 'inspected'> & Evaluation & { isolated?: boolean };
 
 export interface JunctionBalance {
   id: string;
@@ -87,14 +87,25 @@ export function junctionBalances(evals: Evaluated[]): JunctionBalance[] {
   });
 }
 
+/** Segment ids cut off from supply: every segment whose own or any ancestor's valve is closed. */
+export function isolatedSet(segs: Pick<SegmentRow, 'id' | 'valve_open'>[]): Set<string> {
+  const out = new Set<string>();
+  for (const s of segs) if (!s.valve_open) [s.id, ...descendants(s.id)].forEach((id) => out.add(id));
+  return out;
+}
+
 export function networkKpis(evals: Evaluated[]) {
-  const totalLossLph = evals.reduce((s, e) => s + e.estimatedLossLph, 0);
+  // Water stops leaking from pipes that have been valved off: that loss counts as saved, not lost.
+  const totalLossLph = evals.filter((e) => !e.isolated).reduce((s, e) => s + e.estimatedLossLph, 0);
+  const waterSavedLph = evals.filter((e) => e.isolated).reduce((s, e) => s + e.estimatedLossLph, 0);
   const litresPerDay = totalLossLph * 24;
   return {
     monitoredSegments: evals.length,
     activeLeakAlerts: evals.filter((e) => LEAK_SEVERITIES.includes(e.severity)).length,
     sensorFaults: evals.filter((e) => e.severity === 'SENSOR_FAULT').length,
     totalLossLph,
+    waterSavedLph,
+    closedValves: evals.filter((e) => !e.valve_open).map((e) => e.upstream_valve),
     nrwCostInrPerDay: Math.round(litresPerDay * NRW_INR_PER_LITRE),
     wastedEnergyKwhPerDay: round2((litresPerDay / 1000) * ENERGY_KWH_PER_M3),
   };
@@ -116,6 +127,7 @@ export function valveIsolation(id: string, evals: Evaluated[]) {
     stillActiveSegments: evals.filter((e) => !isolated.includes(e.id)).map((e) => ({ id: e.id, name: e.name, zone: e.zone })),
     interruptedSupplyLps: round2(seg.baseline_flow),
     isLeaking: LEAK_SEVERITIES.includes(seg.severity),
+    valveOpen: seg.valve_open === 1,
   };
 }
 

@@ -1,11 +1,13 @@
-import { Activity, AlertTriangle, Droplets, Flame, Gauge, IndianRupee, Plus, Radio, RefreshCw, Waves, Zap } from 'lucide-react';
+import { Activity, AlertTriangle, Droplets, Flame, Gauge, IndianRupee, PlayCircle, Plus, Radio, RefreshCw, Volume2, VolumeX, Waves, Zap } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, type SimAction } from './api';
+import DemoTour, { type TourActions, type TourStep } from './components/DemoTour';
 import InspectionQueue from './components/InspectionQueue';
 import ManualInputModal from './components/ManualInputModal';
 import ReplayChart from './components/ReplayChart';
 import ZoneMap from './components/ZoneMap';
 import { fmt } from './severity';
+import { playBurstChime, unlockAudio } from './sound';
 import type { NetworkInfo, SegmentEval } from './types';
 
 const LIVE_INTERVAL_MS = 3000;
@@ -32,7 +34,13 @@ export default function App() {
   const [showModal, setShowModal] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [soundOn, setSoundOn] = useState(false);
+  const [replayToken, setReplayToken] = useState(0);
+  const [tourStep, setTourStep] = useState<TourStep | null>(() =>
+    new URLSearchParams(window.location.search).get('tour') === 'verify' ? 5 : null,
+  );
   const inFlight = useRef(false);
+  const knownBursts = useRef<Set<string> | null>(null);
 
   const refresh = useCallback(async () => {
     try {
@@ -83,6 +91,54 @@ export default function App() {
     return () => clearTimeout(t);
   }, [toast]);
 
+  // Sonar chime when a segment newly enters SUDDEN_BURST (muted by default; browsers need a click to allow audio).
+  useEffect(() => {
+    if (!segments.length) return;
+    const bursts = new Set(segments.filter((s) => s.severity === 'SUDDEN_BURST' && !s.isolated).map((s) => s.id));
+    const prev = knownBursts.current;
+    knownBursts.current = bursts;
+    if (prev && soundOn && [...bursts].some((id) => !prev.has(id))) playBurstChime();
+  }, [segments, soundOn]);
+
+  const toggleSound = () => {
+    if (!soundOn) {
+      unlockAudio();
+      setTimeout(playBurstChime, 60); // preview so the presenter knows it works
+    }
+    setSoundOn((v) => !v);
+  };
+
+  const toggleValve = async (id: string, open?: boolean) => {
+    try {
+      await api.setValve(id, open);
+      await refresh();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+
+  const tourActions: TourActions = {
+    reset: async () => {
+      setLive(false);
+      await api.simulate('reset');
+      await refresh();
+    },
+    select: (id) => setSelectedId(id),
+    replay: async (id) => {
+      setSelectedId(id);
+      setReplayToken((t) => t + 1);
+      await refresh(); // bumps version → the chart refetches and starts the replay
+    },
+    setValve: async (id, open) => {
+      setSelectedId(id);
+      await toggleValve(id, open);
+    },
+    ensureInspected: async (id) => {
+      const s = segments.find((x) => x.id === id);
+      if (s && !s.inspected) await toggleInspect(id);
+    },
+  };
+
   const toggleInspect = async (id: string) => {
     try {
       await api.toggleInspect(id);
@@ -132,10 +188,25 @@ export default function App() {
           <button className={`${btn} bg-sky-600 text-white hover:bg-sky-500`} onClick={() => setShowModal(true)}>
             <Plus size={14} /> Manual Reading
           </button>
+          <button
+            className={`${btn} ${soundOn ? 'text-sky-200 ring-1 ring-sky-500/60' : 'text-slate-400 ring-1 ring-slate-700 hover:text-slate-200'}`}
+            onClick={toggleSound}
+            aria-pressed={soundOn}
+            title={soundOn ? 'Burst alert sound on: click to mute' : 'Burst alert sound muted: click to unmute'}
+          >
+            {soundOn ? <Volume2 size={14} /> : <VolumeX size={14} />}
+            <span className="sr-only">Burst alert sound</span>
+          </button>
+          <button
+            className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold text-sky-200 ring-1 ring-sky-500/50 transition hover:bg-sky-500/15"
+            onClick={() => setTourStep(0)}
+          >
+            <PlayCircle size={14} /> Demo Tour
+          </button>
         </div>
       </header>
 
-      <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+      <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6" data-tour="kpis">
         <Kpi icon={Activity} label="Monitored segments" value={k ? String(k.monitoredSegments) : '—'} />
         <Kpi icon={AlertTriangle} label="Active leak alerts" value={k ? String(k.activeLeakAlerts) : '—'} tone={k && k.activeLeakAlerts ? 'text-amber-300' : 'text-emerald-300'} />
         <Kpi icon={Gauge} label="Sensor faults (no dispatch)" value={k ? String(k.sensorFaults) : '—'} tone={k && k.sensorFaults ? 'text-slate-300' : 'text-slate-100'} />
@@ -148,8 +219,15 @@ export default function App() {
 
       <main className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-12">
         <div className="flex flex-col gap-4 lg:col-span-7">
-          <ZoneMap segments={segments} junctions={network?.junctions ?? []} selectedId={selectedId} onSelect={setSelectedId} />
-          <ReplayChart segment={selected} version={version} />
+          <ZoneMap
+            segments={segments}
+            junctions={network?.junctions ?? []}
+            selectedId={selectedId}
+            onSelect={setSelectedId}
+            onToggleValve={(id) => toggleValve(id)}
+            waterSavedLph={k?.waterSavedLph ?? 0}
+          />
+          <ReplayChart segment={selected} version={version} live={live} replayToken={replayToken} />
         </div>
         <div className="lg:col-span-5">
           <InspectionQueue segments={segments} selectedId={selectedId} version={version} onSelect={setSelectedId} onToggleInspect={toggleInspect} />
@@ -164,6 +242,9 @@ export default function App() {
         <div className="fixed right-4 bottom-4 z-40 rounded-lg border border-slate-600 bg-slate-800 px-4 py-2 text-sm text-slate-100 shadow-xl" role="status">
           {toast}
         </div>
+      )}
+      {tourStep !== null && segments.length > 0 && (
+        <DemoTour step={tourStep} setStep={setTourStep} segments={segments} network={network} actions={tourActions} />
       )}
       {showModal && <ManualInputModal segments={segments} onClose={() => setShowModal(false)} onSubmitted={refresh} />}
     </div>

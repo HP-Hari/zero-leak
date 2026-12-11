@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { SEVERITY } from '../severity';
+import { Droplets, Hand } from 'lucide-react';
+import { fmt, SEVERITY } from '../severity';
 import type { Junction, SegmentEval } from '../types';
 
 type Pt = [number, number];
@@ -48,19 +49,23 @@ interface Props {
   junctions: Junction[];
   selectedId: string;
   onSelect: (id: string) => void;
+  onToggleValve: (id: string) => void;
+  waterSavedLph: number;
 }
 
-export default function ZoneMap({ segments, junctions, selectedId, onSelect }: Props) {
+export default function ZoneMap({ segments, junctions, selectedId, onSelect, onToggleValve, waterSavedLph }: Props) {
   const [hover, setHover] = useState<string | null>(null);
   const byId = new Map(segments.map((s) => [s.id, s]));
   const hovered = hover ? byId.get(hover) : null;
+  const closed = segments.filter((s) => !s.valveOpen);
+  const isolatedCount = segments.filter((s) => s.isolated).length;
 
   return (
-    <section className="card relative p-4">
+    <section className="card relative p-4" data-tour="map">
       <header className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-sm font-semibold text-slate-100">Distribution network · zone view</h2>
-          <p className="text-xs text-slate-400">Click a pipe to load its telemetry. ✕ marks the acoustic dig point.</p>
+          <p className="text-xs text-slate-400">Click a pipe to load its telemetry · click a valve ⧓ to shut it · ✕ marks the acoustic dig point.</p>
         </div>
         <div className="flex flex-wrap gap-3 text-[11px] text-slate-400">
           {Object.entries(ZONE_TINT).map(([z, c]) => (
@@ -75,6 +80,23 @@ export default function ZoneMap({ segments, junctions, selectedId, onSelect }: P
           ))}
         </div>
       </header>
+
+      {closed.length > 0 ? (
+        <div data-tour="valve-banner" className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-emerald-600/60 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-100" role="status">
+          <Droplets size={16} className="text-emerald-300" aria-hidden />
+          <span>
+            Simulated Water Saved: <b className="tabular-nums">{fmt(waterSavedLph)} L/hr</b>
+            <span className="text-emerald-300/80"> ({fmt(waterSavedLph * 24)} L/day)</span>
+          </span>
+          <span className="text-xs text-emerald-200/80">
+            Closed: {closed.map((c) => `${c.upstream_valve} → ${c.id}`).join(', ')} · {isolatedCount} pipe{isolatedCount === 1 ? '' : 's'} shut off · click a red valve to reopen
+          </span>
+        </div>
+      ) : (
+        <div data-tour="valve-banner" className="mb-2 flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-900/40 px-3 py-1.5 text-xs text-slate-400">
+          <Hand size={13} aria-hidden /> All valves open. Click any valve on the map to simulate isolating a pipe and see the water saved.
+        </div>
+      )}
 
       <svg viewBox="0 45 760 330" className="w-full" role="img" aria-label="Pipeline network schematic">
         {/* Reservoir */}
@@ -102,14 +124,11 @@ export default function ZoneMap({ segments, junctions, selectedId, onSelect }: P
           const d = toPath(pts);
           const [lx, ly] = labelAt(pts);
           const dig = s.digDistanceMeters !== null ? pointAt(pts, s.digDistanceMeters / s.length_meters) : null;
-          const total = pts.slice(1).reduce((a, q, i) => a + Math.hypot(q[0] - pts[i][0], q[1] - pts[i][1]), 0);
-          const valve = pointAt(pts, 42 / total);
-          const verticalStart = pts[1][0] === pts[0][0];
-          const diagonalStart = !verticalStart && pts[1][1] !== pts[0][1];
           return (
             <g
               key={id}
-              className="cursor-pointer"
+              className="cursor-pointer transition-opacity"
+              opacity={s.isolated ? 0.28 : 1}
               onClick={() => onSelect(id)}
               onMouseEnter={() => setHover(id)}
               onMouseLeave={() => setHover(null)}
@@ -129,21 +148,21 @@ export default function ZoneMap({ segments, junctions, selectedId, onSelect }: P
                 strokeLinecap="round"
                 strokeLinejoin="round"
                 strokeDasharray={s.severity === 'SENSOR_FAULT' ? '10 7' : undefined}
-                className={s.severity === 'SUDDEN_BURST' ? 'pulse-burst' : undefined}
+                className={s.severity === 'SUDDEN_BURST' && !s.isolated ? 'pulse-burst' : undefined}
               />
-              {s.severity === 'NORMAL' && (
+              {/* Animated water-flow particles: stop when the branch is valved off */}
+              {!s.isolated && (
                 <path d={d} stroke="#ecfdf5" strokeOpacity={0.45} strokeWidth={2} fill="none" strokeDasharray="4 8" className="flow-anim" />
               )}
-              {/* Upstream valve (bow-tie symbol just inside the pipe) */}
-              <g transform={`translate(${valve[0]},${valve[1]})`}>
-                <path d={verticalStart ? 'M-6,-6 L6,-6 L-6,6 L6,6 Z' : 'M-6,-6 L6,6 L6,-6 L-6,6 Z'} fill="#0f172a" stroke="#cbd5e1" strokeWidth={1.4} />
-                <text x={verticalStart ? 11 : diagonalStart ? -11 : 0} y={verticalStart || diagonalStart ? 3 : -11} textAnchor={verticalStart ? 'start' : diagonalStart ? 'end' : 'middle'} fontSize={9} fill="#94a3b8">
-                  {s.upstream_valve}
-                </text>
-              </g>
               {/* Dig marker */}
               {dig && (
                 <g transform={`translate(${dig[0]},${dig[1]})`}>
+                  {s.severity === 'SUDDEN_BURST' && !s.isolated && (
+                    <>
+                      <circle r={9} fill="none" stroke="#dc3c3d" strokeWidth={2} className="sonar-ring" />
+                      <circle r={9} fill="none" stroke="#dc3c3d" strokeWidth={2} className="sonar-ring delay" />
+                    </>
+                  )}
                   <circle r={9} fill="#0f172a" stroke="#f8fafc" strokeWidth={1.5} />
                   <path d="M-4,-4 L4,4 M4,-4 L-4,4" stroke="#f8fafc" strokeWidth={2} />
                 </g>
@@ -171,6 +190,50 @@ export default function ZoneMap({ segments, junctions, selectedId, onSelect }: P
             </g>
           );
         })}
+
+        {/* Valves (clickable shut-off simulation), drawn last so they sit on top */}
+        {Object.entries(PIPES).map(([id, pts]) => {
+          const s = byId.get(id);
+          if (!s) return null;
+          const total = pts.slice(1).reduce((a, q, i) => a + Math.hypot(q[0] - pts[i][0], q[1] - pts[i][1]), 0);
+          const [vx, vy] = pointAt(pts, 42 / total);
+          const verticalStart = pts[1][0] === pts[0][0];
+          const diagonalStart = !verticalStart && pts[1][1] !== pts[0][1];
+          const open = s.valveOpen;
+          return (
+            <g
+              key={`valve-${id}`}
+              transform={`translate(${vx},${vy})`}
+              className="cursor-pointer"
+              role="button"
+              tabIndex={0}
+              data-tour={`valve-${s.upstream_valve}`}
+              aria-label={`Valve ${s.upstream_valve} ${open ? 'open' : 'closed'}: click to ${open ? 'close' : 'open'} (feeds ${id})`}
+              aria-pressed={!open}
+              onClick={() => onToggleValve(id)}
+              onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && onToggleValve(id)}
+            >
+              <title>{`${s.upstream_valve} ${open ? 'OPEN' : 'CLOSED'}: click to ${open ? 'close' : 'reopen'}`}</title>
+              <circle r={13} fill={open ? 'transparent' : '#dc3c3d33'} stroke={open ? 'transparent' : '#dc3c3d'} strokeWidth={1.2} />
+              <path
+                d={verticalStart ? 'M-6,-6 L6,-6 L-6,6 L6,6 Z' : 'M-6,-6 L6,6 L6,-6 L-6,6 Z'}
+                fill={open ? '#0f172a' : '#dc3c3d'}
+                stroke={open ? '#cbd5e1' : '#fecaca'}
+                strokeWidth={1.4}
+              />
+              <text
+                x={verticalStart ? 15 : diagonalStart ? -15 : 0}
+                y={verticalStart || diagonalStart ? 3 : -15}
+                textAnchor={verticalStart ? 'start' : diagonalStart ? 'end' : 'middle'}
+                fontSize={9}
+                fontWeight={open ? 400 : 700}
+                fill={open ? '#94a3b8' : '#fca5a5'}
+              >
+                {s.upstream_valve}{open ? '' : ' CLOSED'}
+              </text>
+            </g>
+          );
+        })}
       </svg>
 
       {hovered && (
@@ -184,6 +247,7 @@ export default function ZoneMap({ segments, junctions, selectedId, onSelect }: P
           <div className="mt-1 text-slate-200">
             Score <b>{hovered.leakScore}</b> — {SEVERITY[hovered.severity].label}
           </div>
+          {hovered.isolated && <div className="mt-1 font-medium text-red-300">Isolated: supply valve closed</div>}
           {hovered.digHint && <div className="mt-1 font-medium text-sky-300">📍 {hovered.digHint}</div>}
           <ul className="mt-1 list-disc pl-4 text-slate-400">
             {hovered.reasons.map((r) => (

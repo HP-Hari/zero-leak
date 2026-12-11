@@ -19,6 +19,9 @@ Everything runs **100 % offline**: no API keys, no cloud, no paid services.
 | Network view | SVG tree Reservoir → S1 → {S2 → S5, S4 → {S3, S6}}, zones A/B/C, valves V1–V6, junction mass-balance residuals |
 | Cost of loss | Non-revenue water ₹/day and wasted pumping energy kWh/day in the KPI bar |
 | Valve isolation | "Preview Valve Isolation" drawer: which valve to close, water saved per day, and which pipes are shut off vs still supplied |
+| Valve shut-off | Click any valve V1–V6 on the map to close or reopen it (stored in SQLite). The flow animation stops, the cut-off pipes dim, and a live **"Simulated Water Saved (L/hr)"** banner updates; KPIs drop the isolated loss |
+| Live feel | A Web-Audio sonar chime when a segment newly bursts (muted by default; one click to unmute), sonar rings at burst dig points, and gauges that "breathe" (±0.02 bar) while the Live Feed runs |
+| Demo Tour | A "Demo Tour" pill starts a guided 4-step, sub-3-minute walkthrough with spotlights and a timer: S6 burst & pinpoint → S4 replay → isolate V6 → reload and verify SQLite persistence |
 | Replay | Pressure / flow mismatch / vibration / score small multiples; Raw ↔ SMA toggle; Play/Pause + timeline slider; table view |
 | Demo controls | Simulate Gradual Leak (S2, escalates with every click), Sudden Burst (S3), Sensor Fault (S5), Live Feed, Reset, Manual Reading (with valid/invalid presets) |
 | Persistence | SQLite (`better-sqlite3`): readings, scenarios and crew-dispatch status survive reloads and restarts |
@@ -49,14 +52,19 @@ The database is created and seeded automatically on first start (6 segments × 3
 
 ### Suggested 2-minute demo
 
+**Fastest option:** click **Demo Tour** in the top bar and follow the four spotlights. It resets the data, then walks through the burst, the replay, the valve isolation, and a page reload that proves persistence.
+
+**Manual option:**
+
 1. On load: **S6** is a *sudden burst* (#1, red, pulsing) and **S4** a *gradual leak* (#2, amber, with a countdown). Everything else is normal.
 2. Click **Simulate Gradual Leak (S2)** three times and watch S2 climb from about 39 to 63 to 78 (Normal → Gradual → Critical). It never becomes a "burst", because it rose slowly.
 3. Click **Simulate Sudden Burst (S3)**. S3 jumps to 100 and moves to the top of the queue.
 4. Click **Simulate Sensor Fault (S5)**. S5 is flagged grey as a *sensor fault*, not a leak, and adds no water loss.
 5. Select any pipe, press **Replay**, and watch the leak unfold; toggle **Raw / 5-Point SMA**.
 6. Open **Preview Valve Isolation** on S4 to see its blast radius. Click **Dispatch Crew**, reload the page, and the status is still there.
-7. **+ Manual Reading → Invalid Negative Pressure (-2 bar) → Submit** shows the backend's `400` and stores nothing.
-8. Turn on **Live Feed**: the network advances one 5-minute step every 3 s.
+7. Click the **V6** valve on the map. S6 dims, its flow animation stops, and the banner shows the water saved. Click it again to reopen.
+8. **+ Manual Reading → Invalid Negative Pressure (-2 bar) → Submit** shows the backend's `400` and stores nothing.
+9. Turn on **Live Feed** (and the 🔈 sound toggle): the network advances one 5-minute step every 3 s.
 
 ## API reference
 
@@ -64,6 +72,7 @@ The database is created and seeded automatically on first start (6 segments × 3
 |---|---|---|
 | GET | `/api/segments` | All segments, evaluated and sorted by `leakScore` desc (the inspection queue) |
 | GET | `/api/segments/:id/readings` | `{ segment, readings }`: raw + rolling SMA fields + per-reading score. `404` if unknown |
+| PATCH | `/api/segments/:id/valve` | Close/open the segment's upstream valve: body `{ open: boolean }`, or empty to toggle (persisted). Returns the segment and the updated KPIs |
 | PATCH | `/api/segments/:id/inspect` | Toggle crew dispatched / inspected (persisted). `404` if unknown |
 | GET | `/api/segments/:id/isolation` | Valve-isolation preview (valve, water saved, affected vs active pipes) |
 | GET | `/api/network` | KPIs (alerts, loss L/hr, NRW ₹/day, energy kWh/day) + junction mass balances |
@@ -76,7 +85,7 @@ Full formulas, schema and sample payloads: [`docs/architecture.md`](docs/archite
 
 ## Test report
 
-`npm test` (31 tests: maths unit tests plus end-to-end API tests against a temporary SQLite file):
+`npm test` (33 tests: maths unit tests plus end-to-end API tests against a temporary SQLite file):
 
 ```text
 ▶ Leak score (spec §4)
@@ -123,10 +132,12 @@ Full formulas, schema and sample payloads: [`docs/architecture.md`](docs/archite
   ✔ sensor-fault simulation flags S5 as SENSOR_FAULT, not a leak
   ✔ network endpoint balances junctions and prices NRW
   ✔ valve isolation preview lists the blast radius
+  ✔ closing valve V6 isolates S6, moves its loss into "water saved", and persists across a restart
+  ✔ closing an upstream valve isolates every downstream segment
 ✔ Zero Leak API
-ℹ tests 31
+ℹ tests 33
 ℹ suites 7
-ℹ pass 31
+ℹ pass 33
 ℹ fail 0
 ℹ cancelled 0
 ℹ skipped 0

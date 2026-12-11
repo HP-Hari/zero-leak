@@ -1,5 +1,5 @@
 import { Pause, Play, RotateCcw, Table2 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { api } from '../api';
 import type { ChartReading, SegmentEval } from '../types';
@@ -42,18 +42,31 @@ const METRICS: Metric[] = [
 
 const hhmm = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
+/** Display-only micro-jitter amplitude per gauge while the live feed runs (sensor "breathing"). */
+const JITTER: Record<string, number> = { p: 0.02, q: 0.15, v: 0.2, score: 0 };
+
 interface Props {
   segment: SegmentEval | undefined;
   version: number;
+  /** Live auto-feed running → gauges breathe with a tiny oscillating jitter. */
+  live?: boolean;
+  /** Incrementing this starts a replay from the first reading (used by the demo tour). */
+  replayToken?: number;
 }
 
-export default function ReplayChart({ segment, version }: Props) {
+export default function ReplayChart({ segment, version, live = false, replayToken = 0 }: Props) {
   const [rows, setRows] = useState<ChartReading[]>([]);
   const [mode, setMode] = useState<Mode>('sma');
   const [cursor, setCursor] = useState<number | null>(null); // null = live (latest)
   const [playing, setPlaying] = useState(false);
   const [showTable, setShowTable] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const pendingReplay = useRef(false);
+
+  useEffect(() => {
+    if (replayToken > 0) pendingReplay.current = true;
+  }, [replayToken]);
+
 
   useEffect(() => {
     if (!segment) return;
@@ -62,6 +75,11 @@ export default function ReplayChart({ segment, version }: Props) {
       .then((r) => {
         setRows(r.readings);
         setError(null);
+        if (pendingReplay.current && r.segment.id === segment.id) {
+          pendingReplay.current = false;
+          setCursor(0);
+          setPlaying(true);
+        }
       })
       .catch((e) => setError(e.message));
   }, [segment?.id, version]);
@@ -95,6 +113,25 @@ export default function ReplayChart({ segment, version }: Props) {
     [rows, at],
   );
 
+  // Fixed y-domains from the full series (raw + SMA + baseline), so replay doesn't rescale as data appears.
+  const domains = useMemo(() => {
+    const out: Record<string, [number, number]> = {};
+    for (const m of METRICS) {
+      if (m.domain) {
+        out[m.key] = m.domain;
+        continue;
+      }
+      const vals = rows.flatMap((r) => [r[m.raw] as number, r[m.sma] as number]);
+      if (m.baseline && segment) vals.push(m.baseline(segment));
+      if (!vals.length) continue;
+      const lo = Math.min(...vals);
+      const hi = Math.max(...vals);
+      const padV = Math.max((hi - lo) * 0.08, Math.abs(hi) * 0.01, 0.05);
+      out[m.key] = [lo - padV, hi + padV];
+    }
+    return out;
+  }, [rows, segment]);
+
   if (!segment) return null;
   const current = rows[at];
 
@@ -104,7 +141,7 @@ export default function ReplayChart({ segment, version }: Props) {
   };
 
   return (
-    <section className="card p-4">
+    <section className="card p-4" data-tour="chart">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="text-sm font-semibold text-slate-100">
@@ -216,9 +253,12 @@ export default function ReplayChart({ segment, version }: Props) {
                   <span className="text-xs font-medium text-slate-300">
                     {m.title} {m.unit && <span className="text-slate-500">({m.unit})</span>}
                   </span>
-                  <span className="text-sm font-semibold tabular-nums text-slate-100">
-                    {val === null ? '—' : isScore ? val : val.toFixed(m.unit === 'bar' ? 2 : 1)}
-                  </span>
+                  <GaugeValue
+                    value={val}
+                    digits={isScore ? 0 : m.unit === 'bar' ? 3 : 2}
+                    amplitude={live && cursor === null ? JITTER[m.key] : 0}
+                    seed={m.key.charCodeAt(0)}
+                  />
                 </div>
                 <div className="h-36">
                   <ResponsiveContainer width="100%" height="100%">
@@ -235,11 +275,17 @@ export default function ReplayChart({ segment, version }: Props) {
                         allowDecimals={false}
                       />
                       <YAxis
-                        domain={m.domain ?? ['auto', 'auto']}
+                        domain={domains[m.key] ?? ['auto', 'auto']}
+                        allowDataOverflow
                         tick={{ fill: AXIS, fontSize: 10 }}
                         stroke={GRID}
                         width={44}
-                        tickFormatter={(v: number) => (Math.abs(v) >= 10 ? v.toFixed(0) : v.toFixed(1))}
+                        tickCount={5}
+                        tickFormatter={(v: number) => {
+                          const d = domains[m.key];
+                          const span = d ? d[1] - d[0] : 10;
+                          return v.toFixed(span < 1 ? 2 : span < 10 ? 1 : 0);
+                        }}
                       />
                       <Tooltip
                         cursor={{ stroke: '#cbd5e1', strokeWidth: 1 }}
@@ -283,5 +329,26 @@ export default function ReplayChart({ segment, version }: Props) {
         </div>
       )}
     </section>
+  );
+}
+
+/**
+ * Digital gauge readout. While the live feed runs it "breathes" with a tiny, smooth oscillation
+ * (display only, two incommensurate sines) so the telemetry feels alive. Isolated in its own
+ * component so the charts do not re-render on every frame.
+ */
+function GaugeValue({ value, digits, amplitude, seed }: { value: number | null; digits: number; amplitude: number; seed: number }) {
+  const [phase, setPhase] = useState(0);
+  useEffect(() => {
+    if (!amplitude) return;
+    const t = setInterval(() => setPhase((p) => p + 1), 160);
+    return () => clearInterval(t);
+  }, [amplitude]);
+  const shown = value === null ? null : amplitude ? value + amplitude * (0.65 * Math.sin(phase * 0.9 + seed) + 0.35 * Math.sin(phase * 2.3)) : value;
+  return (
+    <span className="inline-flex items-center gap-1.5 text-sm font-semibold tabular-nums text-slate-100">
+      {amplitude > 0 && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" title="Live feed" aria-hidden />}
+      {shown === null ? '—' : shown.toFixed(digits)}
+    </span>
   );
 }

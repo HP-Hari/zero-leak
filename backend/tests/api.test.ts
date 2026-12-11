@@ -170,4 +170,36 @@ describe('Zero Leak API', () => {
     assert.deepEqual(body.stillActiveSegments.map((s: any) => s.id).sort(), ['S1', 'S2', 'S5']);
     assert.ok(body.waterSavedLitresPerDay > 0);
   });
+
+  it('closing valve V6 isolates S6, moves its loss into "water saved", and persists across a restart', async () => {
+    await request(app).post('/api/simulate/reset').expect(200);
+    const before = (await request(app).get('/api/network').expect(200)).body.kpis;
+    const s6Loss = byId(await segments(), 'S6').estimatedLossLph;
+    assert.ok(s6Loss > 0);
+
+    const res = await request(app).patch('/api/segments/S6/valve').send({ open: false }).expect(200);
+    assert.equal(res.body.segment.valveOpen, false);
+    assert.equal(res.body.segment.isolated, true);
+    assert.equal(res.body.kpis.waterSavedLph, s6Loss);
+    assert.equal(res.body.kpis.totalLossLph, before.totalLossLph - s6Loss);
+    assert.deepEqual(res.body.kpis.closedValves, ['V6']);
+
+    db.close();
+    db = openDb(dbPath);
+    app = createApp(db);
+    assert.equal(byId(await segments(), 'S6').valveOpen, false);
+
+    await request(app).patch('/api/segments/S6/valve').expect(200); // toggle back open
+    assert.equal(byId(await segments(), 'S6').isolated, false);
+  });
+
+  it('closing an upstream valve isolates every downstream segment', async () => {
+    await request(app).patch('/api/segments/S4/valve').send({ open: false }).expect(200);
+    const list = await segments();
+    assert.deepEqual(list.filter((s) => s.isolated).map((s) => s.id).sort(), ['S3', 'S4', 'S6']);
+    await request(app).patch('/api/segments/S4/valve').send({ open: 'yes' }).expect(400);
+    await request(app).patch('/api/segments/S99/valve').expect(404);
+    await request(app).post('/api/simulate/reset').expect(200);
+    assert.equal((await segments()).some((s) => s.isolated), false);
+  });
 });

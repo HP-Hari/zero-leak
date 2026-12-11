@@ -48,7 +48,8 @@ CREATE TABLE segments (
   upstream_valve TEXT NOT NULL,        -- 'V1'..'V6'
   parent_id TEXT REFERENCES segments(id),
   scenario TEXT NOT NULL DEFAULT 'normal',   -- normal | gradual | burst | sensor_fault
-  scenario_step INTEGER NOT NULL DEFAULT 0   -- how far the simulated scenario has progressed
+  scenario_step INTEGER NOT NULL DEFAULT 0,  -- how far the simulated scenario has progressed
+  valve_open INTEGER NOT NULL DEFAULT 1      -- simulated upstream valve state (1 open, 0 closed)
 );
 
 CREATE TABLE readings (
@@ -114,7 +115,8 @@ Worked example (spec): P̄ 3.74, Q̄ 100 → 86, V̄ 30.5 on S4 baselines gives 
 
 - **Junction residual** = parent Q̄_out − Σ child Q̄_in − expected offtake. Within ±max(1.5 L/s, 2 %) counts as balanced. A large residual means the meters disagree at the junction, not inside a pipe. (A manually-entered S1 burst reading, for example, shows up as an unbalanced J1.)
 - **NRW cost** = Σ loss L/hr × 24 × ₹0.045/L. **Wasted energy** = Σ loss × 24 / 1000 × 0.65 kWh/m³.
-- **Valve isolation:** closing a segment's upstream valve shuts that segment and all its descendants. The preview reports water saved (L/day), NRW avoided, interrupted supply, and affected vs still-supplied pipes.
+- **Live valve shut-off:** `PATCH /api/segments/:id/valve` stores `valve_open`. A segment is *isolated* when its own valve or any ancestor's valve is closed. Isolated segments keep reporting telemetry (the sensors are still there), but their estimated loss moves from `totalLossLph` into `waterSavedLph`, and NRW cost and energy are computed only from non-isolated loss. Older database files get the column via a startup migration.
+- **Valve isolation preview:** closing a segment's upstream valve shuts that segment and all its descendants. The preview reports water saved (L/day), NRW avoided, interrupted supply, and affected vs still-supplied pipes.
 
 ## 6. Simulation model (`scenarios.ts`)
 

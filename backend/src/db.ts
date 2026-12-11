@@ -17,7 +17,8 @@ CREATE TABLE IF NOT EXISTS segments (
   upstream_valve     TEXT NOT NULL,
   parent_id          TEXT REFERENCES segments(id),
   scenario           TEXT NOT NULL DEFAULT 'normal',
-  scenario_step      INTEGER NOT NULL DEFAULT 0
+  scenario_step      INTEGER NOT NULL DEFAULT 0,
+  valve_open         INTEGER NOT NULL DEFAULT 1
 );
 CREATE TABLE IF NOT EXISTS readings (
   id                INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -33,7 +34,7 @@ CREATE INDEX IF NOT EXISTS idx_readings_segment_ts ON readings(segment_id, times
 `;
 
 /** Baselines balance at every junction: parent outflow = child inflows + customer offtake. */
-export const SEED_SEGMENTS: Omit<SegmentRow, 'inspected' | 'scenario' | 'scenario_step'>[] = [
+export const SEED_SEGMENTS: Omit<SegmentRow, 'inspected' | 'scenario' | 'scenario_step' | 'valve_open'>[] = [
   { id: 'S1', name: 'Main Trunk North', zone: 'Zone A', length_meters: 650, baseline_pressure: 4.2, baseline_flow: 300, baseline_vibration: 18, upstream_valve: 'V1', parent_id: null },
   { id: 'S2', name: 'East Feeder', zone: 'Zone A', length_meters: 480, baseline_pressure: 4.1, baseline_flow: 110, baseline_vibration: 17, upstream_valve: 'V2', parent_id: 'S1' },
   { id: 'S3', name: 'South Loop', zone: 'Zone B', length_meters: 520, baseline_pressure: 4.0, baseline_flow: 70, baseline_vibration: 19, upstream_valve: 'V3', parent_id: 'S4' },
@@ -52,8 +53,15 @@ export function openDb(path: string): DB {
   db.pragma('journal_mode = WAL');
   db.pragma('foreign_keys = ON');
   db.exec(SCHEMA);
+  migrate(db);
   seedDatabase(db);
   return db;
+}
+
+/** Adds columns introduced after a database file was first created. */
+function migrate(db: DB) {
+  const cols = (db.prepare('PRAGMA table_info(segments)').all() as { name: string }[]).map((c) => c.name);
+  if (!cols.includes('valve_open')) db.exec('ALTER TABLE segments ADD COLUMN valve_open INTEGER NOT NULL DEFAULT 1');
 }
 
 /** Idempotent: only seeds when the segments table is empty. */
@@ -70,7 +78,7 @@ export function seedDatabase(db: DB): boolean {
     const segRows: SegmentRow[] = SEED_SEGMENTS.map((s) => {
       const scenario: Scenario = s.id === 'S4' ? 'gradual' : s.id === 'S6' ? 'burst' : 'normal';
       const scenario_step = s.id === 'S4' ? stepForIntensity(S4_FINAL_INTENSITY) : s.id === 'S6' ? S6_BURST_POINTS : 0;
-      return { ...s, inspected: 0, scenario, scenario_step };
+      return { ...s, inspected: 0, scenario, scenario_step, valve_open: 1 };
     });
     // Insert parents before children (foreign key).
     for (const id of ['S1', 'S2', 'S4', 'S3', 'S5', 'S6']) insertSeg.run(segRows.find((s) => s.id === id)!);

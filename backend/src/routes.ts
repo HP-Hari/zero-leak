@@ -12,7 +12,7 @@ import {
   type DB,
 } from './db.js';
 import { STEP_MS } from './scenarios.js';
-import { junctionBalances, networkKpis, valveIsolation } from './topology.js';
+import { isolatedSet, junctionBalances, networkKpis, valveIsolation } from './topology.js';
 import type { SegmentRow } from './types.js';
 
 const SIMULATIONS = {
@@ -31,7 +31,9 @@ export function evaluate(seg: SegmentRow, db: DB) {
 
 /** All segments, evaluated and ranked by leak score (the inspection queue). */
 export function rankedSegments(db: DB) {
-  const evals = getSegments(db).map((s) => evaluate(s, db));
+  const segs = getSegments(db);
+  const isolated = isolatedSet(segs);
+  const evals = segs.map((s) => ({ ...evaluate(s, db), valveOpen: s.valve_open === 1, isolated: isolated.has(s.id) }));
   // Leaks first by score; sensor faults are maintenance items and rank below every leak of equal score.
   return evals.sort((a, b) => b.leakScore - a.leakScore || a.id.localeCompare(b.id));
 }
@@ -78,11 +80,23 @@ export function createRouter(db: DB): Router {
     res.json(preview);
   });
 
+  /** Open/close a segment's upstream valve (simulated shut-off). Body { open?: boolean }; omitted → toggle. */
+  r.patch('/segments/:id/valve', (req, res) => {
+    const seg = getSegment(db, req.params.id);
+    if (!seg) return notFound(res);
+    const want = req.body?.open;
+    if (want !== undefined && typeof want !== 'boolean') return res.status(400).json({ error: 'open must be a boolean' });
+    const open = want === undefined ? !seg.valve_open : want;
+    db.prepare('UPDATE segments SET valve_open = ? WHERE id = ?').run(open ? 1 : 0, seg.id);
+    const evals = rankedSegments(db);
+    res.json({ segment: evals.find((e) => e.id === seg.id), kpis: networkKpis(evals) });
+  });
+
   r.patch('/segments/:id/inspect', (req, res) => {
     const seg = getSegment(db, req.params.id);
     if (!seg) return notFound(res);
     db.prepare('UPDATE segments SET inspected = ? WHERE id = ?').run(seg.inspected ? 0 : 1, seg.id);
-    res.json(evaluate(getSegment(db, seg.id)!, db));
+    res.json(rankedSegments(db).find((e) => e.id === seg.id));
   });
 
   r.post('/readings', (req: Request, res: Response) => {
@@ -112,7 +126,7 @@ export function createRouter(db: DB): Router {
 
     const timestamp = new Date(latestTimestamp(db, seg.id) + STEP_MS).toISOString();
     insertReadings(db, [{ segment_id: seg.id, timestamp, pressure, flow_in, flow_out, vibration, acoustic_delay_ms }]);
-    res.status(201).json(evaluate(getSegment(db, seg.id)!, db));
+    res.status(201).json(rankedSegments(db).find((e) => e.id === seg.id));
   });
 
   r.post('/simulate/:action', (req, res) => {
