@@ -8,3 +8,6 @@ dist/
 .DS_Store
 backend/data/
 data/
+
+# Original challenge prompt (kept locally, not published)
+zero_leak_complete_specification_claude_prompt.md
