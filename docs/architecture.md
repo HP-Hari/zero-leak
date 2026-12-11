@@ -128,7 +128,16 @@ Every simulation advances the **whole network** by whole 5-minute ticks, so all 
 | burst | ΔP 0.28, ΔQ 0.32, ΔV 2.2 immediately |
 | sensor_fault | pressure reads min(0.24, 0.06s) low; flow and vibration are untouched |
 
-## 7. Sample payloads
+## 7. Live digital twin (frontend)
+
+- **Clock.** `App.tsx` runs a 400 ms loop. At speed *s* it accumulates *s* × 0.08 readings per loop (1× ≈ one 5-minute reading every 5 s) and calls `POST /api/simulate/tick?steps=n` when a whole step is due. The response carries the re-evaluated segments and network KPIs. The clock display interpolates between readings.
+- **Auto incidents.** Every 6–14 readings, if fewer than 3 incidents are active, a random healthy segment (valve open, no crew) is given a scenario: gradual 60 %, burst 25 %, sensor fault 15 % (`POST /api/segments/:id/scenario`). Detection is still entirely the scoring algorithm's job.
+- **Events and camera.** Severity transitions between successive evaluations produce event-log entries, the optional burst chime, and a camera focus that lasts 6 s.
+- **Crews.** Dispatch persists `inspected = 1` and starts a truck on `geometry.truckRoute()`: crew yard → trunk → every ancestor main → the acoustic dig point. The 6.5 s drive runs in real time; the 6-reading repair (30 sim-min) advances only while the clock runs. It then calls `POST /api/segments/:id/repair`.
+- **Rendering.** The 2D twin is SVG (static scene, valves, dials, puddles) plus a canvas layer (water particles, spray, trucks) driven by one `requestAnimationFrame` loop that also animates the camera's viewBox. The 3D twin (`@react-three/fiber`) reuses the same geometry, mapped to x/z, and is code-split so it loads only when opened.
+- All of these animations are presentation only. Every number shown comes from the backend evaluation.
+
+## 8. Sample payloads
 
 `GET /api/segments` (one item, abridged):
 
@@ -176,7 +185,7 @@ HTTP/1.1 400 Bad Request
 }
 ```
 
-## 8. Assumptions & limitations
+## 9. Assumptions & limitations
 
 - Telemetry is simulated. Real deployments need per-site calibration of baselines, thresholds and wave speed (which depends on pipe material and diameter).
 - Weights and thresholds are rule-based expert settings, not fitted to field data.

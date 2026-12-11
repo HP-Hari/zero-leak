@@ -116,6 +116,19 @@ export const getSegment = (db: DB, id: string) => db.prepare('SELECT * FROM segm
 export const getReadings = (db: DB, segmentId: string) =>
   db.prepare('SELECT * FROM readings WHERE segment_id = ? ORDER BY timestamp, id').all(segmentId) as ReadingRow[];
 
+/** The most recent `limit` readings, oldest first (keeps evaluation fast while the live clock runs for hours). */
+export const getRecentReadings = (db: DB, segmentId: string, limit: number) =>
+  (
+    db
+      .prepare('SELECT * FROM (SELECT * FROM readings WHERE segment_id = ? ORDER BY timestamp DESC, id DESC LIMIT ?) ORDER BY timestamp, id')
+      .all(segmentId, limit) as ReadingRow[]
+  );
+
+/** Field crew fixed the pipe: back to normal behaviour, crew stood down, valve reopened. */
+export function repairSegment(db: DB, id: string) {
+  db.prepare("UPDATE segments SET scenario = 'normal', scenario_step = 0, inspected = 0, valve_open = 1 WHERE id = ?").run(id);
+}
+
 export function latestTimestamp(db: DB, segmentId?: string): number {
   const row = (segmentId
     ? db.prepare('SELECT MAX(timestamp) AS ts FROM readings WHERE segment_id = ?').get(segmentId)

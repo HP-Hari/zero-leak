@@ -16,6 +16,10 @@ Everything runs **100 % offline**: no API keys, no cloud, no paid services.
 | Acoustic pinpoint | Two-sensor correlation delay → "Dig at 185m from V4" (shown on queue cards, map ✕ marker and tooltip) |
 | Time-to-critical | Linear trend of the last 10 scores → "Est. 0.5 hrs to critical burst" on gradual leaks |
 | Sensor-fault guard | A pressure drop with no flow loss and no acoustic signature → `SENSOR_FAULT`, so no crew is sent for a broken transducer |
+| **Live digital twin** | A large map with a **2D Twin / 3D City** switch. **2D:** city blocks, roads with glowing mains underneath, flowing water particles (speed follows flow; water visibly escapes at leaks), round pressure dials on every pipe, spray jets at bursts, puddles that grow with the water lost, sonar rings, junction residuals. **3D (Three.js):** an orbitable city with x-ray streets, glowing pipes with flowing water, water fountains bursting up through the road, puddles, a pulsing red alarm light, clickable valve wheels and labels |
+| **Always-live clock** | Time runs from the moment the page opens: ⏸/▶ and **1× / 5× / 20×** (1× = one sim-minute per second, one reading every 5 s). **Auto incidents** start random gradual leaks, bursts and sensor faults, so problems develop in front of you. A live event log narrates detections, escalations, crews and repairs |
+| **Camera auto-zoom** | When a new alarm appears, the 2D camera glides (or the 3D camera flies) to the leak, then returns to the full network |
+| **Crew trucks** | **Dispatch Crew** sends a truck from the Crew Yard along the roads to the acoustic dig point (headlights and flashing beacon). On site it repairs for 30 sim-minutes with a progress ring, then the pipe is fixed, its valve reopened and it returns to normal: a full detect → dispatch → repair loop |
 | Network view | SVG tree Reservoir → S1 → {S2 → S5, S4 → {S3, S6}}, zones A/B/C, valves V1–V6, junction mass-balance residuals |
 | Cost of loss | Non-revenue water ₹/day and wasted pumping energy kWh/day in the KPI bar |
 | Valve isolation | "Preview Valve Isolation" drawer: which valve to close, water saved per day, and which pipes are shut off vs still supplied |
@@ -29,7 +33,7 @@ Everything runs **100 % offline**: no API keys, no cloud, no paid services.
 ## Stack
 
 - **Backend:** Node.js 20+ · Express · TypeScript (run with `tsx`) · better-sqlite3
-- **Frontend:** React 18 · Vite · Tailwind CSS v4 · Recharts · Lucide icons
+- **Frontend:** React 18 · Vite · Tailwind CSS v4 · Recharts · Lucide icons · Three.js via @react-three/fiber + drei (3D view, lazy-loaded)
 - **Tests:** Node's built-in test runner (`node --test`) + supertest
 
 ## Setup & run
@@ -52,7 +56,9 @@ The database is created and seeded automatically on first start (6 segments × 3
 
 ### Suggested 2-minute demo
 
-**Fastest option:** click **Demo Tour** in the top bar and follow the four spotlights. It resets the data, then walks through the burst, the replay, the valve isolation, and a page reload that proves persistence.
+**Just watch:** open the page and leave it running at 5×. Incidents appear, the camera flies to them, and the event log explains what happened. Click **Dispatch Crew** on an alert and watch the truck drive out and fix it. Switch to **3D City** for the street view.
+
+**Guided option:** click **Demo Tour** in the top bar and follow the four spotlights. It resets the data, then walks through the burst, the replay, the valve isolation, and a page reload that proves persistence.
 
 **Manual option:**
 
@@ -71,13 +77,15 @@ The database is created and seeded automatically on first start (6 segments × 3
 | Method | Path | Description |
 |---|---|---|
 | GET | `/api/segments` | All segments, evaluated and sorted by `leakScore` desc (the inspection queue) |
-| GET | `/api/segments/:id/readings` | `{ segment, readings }`: raw + rolling SMA fields + per-reading score. `404` if unknown |
+| GET | `/api/segments/:id/readings` | `{ segment, readings }`: raw + rolling SMA fields + per-reading score. Optional `?limit=N` returns the latest N. `404` if unknown |
 | PATCH | `/api/segments/:id/valve` | Close/open the segment's upstream valve: body `{ open: boolean }`, or empty to toggle (persisted). Returns the segment and the updated KPIs |
 | PATCH | `/api/segments/:id/inspect` | Toggle crew dispatched / inspected (persisted). `404` if unknown |
 | GET | `/api/segments/:id/isolation` | Valve-isolation preview (valve, water saved, affected vs active pipes) |
 | GET | `/api/network` | KPIs (alerts, loss L/hr, NRW ₹/day, energy kWh/day) + junction mass balances |
 | POST | `/api/readings` | Add a reading `{ segment_id, pressure, flow_in, flow_out, vibration, acoustic_delay_ms? }` → `201` + re-evaluated segment, or `400 { error }` |
-| POST | `/api/simulate/:action` | `gradual-leak` (S2, +5 steps), `sudden-burst` (S3, +3), `sensor-fault` (S5, +5), `normal` / `tick` (+1), `reset`. Unknown → `400` |
+| POST | `/api/segments/:id/scenario` | Start or stop an incident live: `{ scenario: normal \| gradual \| burst \| sensor_fault }`. The clock then develops it |
+| POST | `/api/segments/:id/repair` | Crew finished: scenario back to normal, crew stood down, valve reopened |
+| POST | `/api/simulate/:action` | `gradual-leak` (S2, +5 steps), `sudden-burst` (S3, +3), `sensor-fault` (S5, +5), `normal` / `tick` (+1; `tick?steps=1..50` for the live clock), `reset`. Unknown → `400` |
 
 Validation on `POST /api/readings`: `segment_id` must exist; all values must be finite numbers; `0 < pressure ≤ 25` bar; `flow_in`, `flow_out`, `vibration`, `acoustic_delay_ms` ≥ 0. Malformed JSON → `400`. The server never crashes on bad input.
 
@@ -85,7 +93,7 @@ Full formulas, schema and sample payloads: [`docs/architecture.md`](docs/archite
 
 ## Test report
 
-`npm test` (33 tests: maths unit tests plus end-to-end API tests against a temporary SQLite file):
+`npm test` (34 tests: maths unit tests plus end-to-end API tests against a temporary SQLite file):
 
 ```text
 ▶ Leak score (spec §4)
@@ -134,10 +142,11 @@ Full formulas, schema and sample payloads: [`docs/architecture.md`](docs/archite
   ✔ valve isolation preview lists the blast radius
   ✔ closing valve V6 isolates S6, moves its loss into "water saved", and persists across a restart
   ✔ closing an upstream valve isolates every downstream segment
+  ✔ live clock: tick?steps advances every segment; scenario + repair endpoints drive incidents
 ✔ Zero Leak API
-ℹ tests 33
+ℹ tests 34
 ℹ suites 7
-ℹ pass 33
+ℹ pass 34
 ℹ fail 0
 ℹ cancelled 0
 ℹ skipped 0
@@ -152,7 +161,9 @@ backend/src/   algorithm.ts (SMA, score, severity, explainer, pinpoint, countdow
                scenarios.ts (deterministic synthetic telemetry generator)
                db.ts · routes.ts · app.ts · server.ts
 backend/tests/ algorithm.test.ts · api.test.ts
-frontend/src/  App.tsx · api.ts · components/{ZoneMap, InspectionQueue, ReplayChart, ManualInputModal, ValveIsolationDrawer}.tsx
+frontend/src/  App.tsx (live clock, crews, incidents, events) · api.ts · sound.ts
+               twin/{TwinPanel, Twin2D, Twin3D, geometry}.tsx
+               components/{InspectionQueue, ReplayChart, ManualInputModal, ValveIsolationDrawer, DemoTour}.tsx
 docs/          architecture.md · ai-disclosure.md
 ```
 

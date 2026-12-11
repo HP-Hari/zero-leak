@@ -202,4 +202,28 @@ describe('Zero Leak API', () => {
     await request(app).post('/api/simulate/reset').expect(200);
     assert.equal((await segments()).some((s) => s.isolated), false);
   });
+
+  it('live clock: tick?steps advances every segment; scenario + repair endpoints drive incidents', async () => {
+    await request(app).post('/api/simulate/reset').expect(200);
+    const res = await request(app).post('/api/simulate/tick?steps=4').expect(200);
+    assert.equal(res.body.ticks, 4);
+    assert.ok(res.body.network.kpis);
+    assert.equal((await request(app).get('/api/segments/S1/readings').expect(200)).body.readings.length, 34);
+    assert.equal((await request(app).get('/api/segments/S1/readings?limit=10').expect(200)).body.readings.length, 10);
+    await request(app).get('/api/segments/S1/readings?limit=0').expect(400);
+    await request(app).post('/api/simulate/tick?steps=500').expect(400);
+
+    await request(app).post('/api/segments/S5/scenario').send({ scenario: 'burst' }).expect(200);
+    await request(app).post('/api/simulate/tick?steps=3').expect(200);
+    assert.equal(byId(await segments(), 'S5').severity, 'SUDDEN_BURST');
+    await request(app).post('/api/segments/S5/scenario').send({ scenario: 'flood' }).expect(400);
+    await request(app).post('/api/segments/S99/scenario').send({ scenario: 'burst' }).expect(404);
+
+    await request(app).patch('/api/segments/S5/inspect').expect(200);
+    const fixed = (await request(app).post('/api/segments/S5/repair').expect(200)).body;
+    assert.equal(fixed.scenario, 'normal');
+    assert.equal(fixed.inspected, false);
+    await request(app).post('/api/simulate/tick?steps=8').expect(200);
+    assert.equal(byId(await segments(), 'S5').severity, 'NORMAL');
+  });
 });

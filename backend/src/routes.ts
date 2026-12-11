@@ -3,6 +3,8 @@ import { evaluateSegment, smoothedAt } from './algorithm.js';
 import {
   advanceNetwork,
   getReadings,
+  getRecentReadings,
+  repairSegment,
   getSegment,
   getSegments,
   insertReadings,
@@ -25,8 +27,12 @@ const SIMULATIONS = {
 
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
+/** Readings used to evaluate a segment: enough for the SMA, 10-point trend and burst-episode detection. */
+const EVAL_WINDOW = 72;
+const SCENARIOS = ['normal', 'gradual', 'burst', 'sensor_fault'] as const;
+
 export function evaluate(seg: SegmentRow, db: DB) {
-  return { ...seg, inspected: seg.inspected === 1, ...evaluateSegment(seg, getReadings(db, seg.id)) };
+  return { ...seg, inspected: seg.inspected === 1, ...evaluateSegment(seg, getRecentReadings(db, seg.id, EVAL_WINDOW)) };
 }
 
 /** All segments, evaluated and ranked by leak score (the inspection queue). */
@@ -56,7 +62,14 @@ export function createRouter(db: DB): Router {
   r.get('/segments/:id/readings', (req, res) => {
     const seg = getSegment(db, req.params.id);
     if (!seg) return notFound(res);
-    const rows = getReadings(db, seg.id);
+    const limitRaw = req.query.limit;
+    let rows;
+    if (limitRaw === undefined) rows = getReadings(db, seg.id);
+    else {
+      const limit = Number(limitRaw);
+      if (!Number.isInteger(limit) || limit < 1 || limit > 5000) return res.status(400).json({ error: 'limit must be an integer between 1 and 5000' });
+      rows = getRecentReadings(db, seg.id, limit);
+    }
     const ev = evaluateSegment(seg, rows);
     const readings = rows.map((row, i) => {
       const sm = smoothedAt(rows, i);
@@ -90,6 +103,24 @@ export function createRouter(db: DB): Router {
     db.prepare('UPDATE segments SET valve_open = ? WHERE id = ?').run(open ? 1 : 0, seg.id);
     const evals = rankedSegments(db);
     res.json({ segment: evals.find((e) => e.id === seg.id), kpis: networkKpis(evals) });
+  });
+
+  /** Start (or stop) an incident on any segment; the live clock then develops it reading by reading. */
+  r.post('/segments/:id/scenario', (req, res) => {
+    const seg = getSegment(db, req.params.id);
+    if (!seg) return notFound(res);
+    const scenario = req.body?.scenario;
+    if (!SCENARIOS.includes(scenario)) return res.status(400).json({ error: `scenario must be one of: ${SCENARIOS.join(', ')}` });
+    setScenario(db, seg.id, scenario);
+    res.json(rankedSegments(db).find((e) => e.id === seg.id));
+  });
+
+  /** Crew finished the repair: segment returns to normal operation. */
+  r.post('/segments/:id/repair', (req, res) => {
+    const seg = getSegment(db, req.params.id);
+    if (!seg) return notFound(res);
+    repairSegment(db, seg.id);
+    res.json(rankedSegments(db).find((e) => e.id === seg.id));
   });
 
   r.patch('/segments/:id/inspect', (req, res) => {
@@ -133,7 +164,8 @@ export function createRouter(db: DB): Router {
     const action = req.params.action;
     if (action === 'reset') {
       resetDatabase(db);
-      return res.json({ action, segments: rankedSegments(db) });
+      const evals = rankedSegments(db);
+      return res.json({ action, segments: evals, network: { kpis: networkKpis(evals), junctions: junctionBalances(evals) } });
     }
     const sim = SIMULATIONS[action as keyof typeof SIMULATIONS];
     if (!sim) {
@@ -141,9 +173,15 @@ export function createRouter(db: DB): Router {
         error: `Unsupported simulation '${action}'. Use one of: ${[...Object.keys(SIMULATIONS), 'reset'].join(', ')}`,
       });
     }
+    let ticks: number = sim.ticks;
+    if (action === 'tick' && req.query.steps !== undefined) {
+      ticks = Number(req.query.steps);
+      if (!Number.isInteger(ticks) || ticks < 1 || ticks > 50) return res.status(400).json({ error: 'steps must be an integer between 1 and 50' });
+    }
     if (sim.segment && sim.scenario) setScenario(db, sim.segment, sim.scenario);
-    advanceNetwork(db, sim.ticks);
-    res.json({ action, target: sim.segment, ticks: sim.ticks, segments: rankedSegments(db) });
+    advanceNetwork(db, ticks);
+    const evals = rankedSegments(db);
+    res.json({ action, target: sim.segment, ticks, segments: evals, network: { kpis: networkKpis(evals), junctions: junctionBalances(evals) } });
   });
 
   r.use((_req, res) => res.status(404).json({ error: 'Endpoint not found' }));

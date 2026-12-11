@@ -44,3 +44,21 @@ body {
   .sonar-ring, .tour-spot { animation: none; }
   .tour-spot { box-shadow: 0 0 0 9999px rgba(2, 6, 23, 0.62), 0 0 0 3px #38bdf8; }
 }
+@keyframes tank-wave {
+  from { transform: translateX(0); }
+  to { transform: translateX(-35px); }
+}
+.tank-wave { animation: tank-wave 3s linear infinite; }
+@keyframes ripple {
+  0% { transform: scale(0.4); opacity: 0.8; }
+  100% { transform: scale(1.5); opacity: 0; }
+}
+.ripple { transform-box: fill-box; transform-origin: center; animation: ripple 2.2s ease-out infinite; }
+@keyframes ticker-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+.ticker-in { animation: ticker-in 0.35s ease-out; }
+@media (prefers-reduced-motion: reduce) {
+  .tank-wave, .ripple { animation: none; }
+}

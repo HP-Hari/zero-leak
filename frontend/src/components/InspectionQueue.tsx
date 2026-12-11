@@ -10,6 +10,8 @@ interface Props {
   version: number;
   onSelect: (id: string) => void;
   onToggleInspect: (id: string) => void;
+  /** Live crew status per segment, e.g. "🚚 Crew en route". */
+  crewStatus?: Record<string, string>;
 }
 
 const reasonTone = (r: string) =>
@@ -19,7 +21,7 @@ const reasonTone = (r: string) =>
       ? 'border-emerald-700/60 bg-emerald-500/10 text-emerald-200'
       : 'border-amber-600/50 bg-amber-500/10 text-amber-100';
 
-export default function InspectionQueue({ segments, selectedId, version, onSelect, onToggleInspect }: Props) {
+export default function InspectionQueue({ segments, selectedId, version, onSelect, onToggleInspect, crewStatus = {} }: Props) {
   const [open, setOpen] = useState<string | null>(null);
 
   return (
@@ -109,6 +111,7 @@ export default function InspectionQueue({ segments, selectedId, version, onSelec
                       {s.inspected ? <CheckCircle2 size={13} /> : <Truck size={13} />}
                       {s.inspected ? 'Inspected ✓' : 'Dispatch Crew'}
                     </button>
+                    {crewStatus[s.id] && <span className="rounded-md bg-orange-500/15 px-2 py-1 text-xs font-semibold text-orange-200 ring-1 ring-orange-500/50">{crewStatus[s.id]}</span>}
                     {flagged && s.severity !== 'SENSOR_FAULT' && (
                       <button
                         onClick={() => setOpen(open === s.id ? null : s.id)}
