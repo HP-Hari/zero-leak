@@ -1,6 +1,7 @@
 import cors from 'cors';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { argmax, predictProba } from '../../shared/forest.ts';
+import { SEGMENT_IDS, SEGMENTS } from '../../shared/network.ts';
 import { CLASSES, FEATURE_NAMES } from '../../shared/physics.ts';
 import { trainModel, type TrainedModel } from './ml.ts';
 import { JsonStore } from './store.ts';
@@ -21,6 +22,8 @@ export interface SimulationRun {
   params: { length: number; inletPressure: number; breachPos: number; breachSize: number; noise: number; drift: number };
   physics: { label: string; score: number; pinpoint: number | null };
   ml: { label: string; confidence: number };
+  segmentId: string | null;
+  network: { id: string; score: number; label: string }[] | null;
 }
 
 const PHYSICS_LABELS = [...CLASSES, 'CRITICAL_LEAK'];
@@ -72,6 +75,24 @@ export function createApp(dataDir: string) {
     res.json({ label: CLASSES[argmax(probabilities)], probabilities: Object.fromEntries(CLASSES.map((c, i) => [c, probabilities[i]])) });
   });
 
+  /** The 6 monitored segments with their persisted inspection status. */
+  api.get('/segments', (_req, res) => {
+    const inspected = store.read<Record<string, boolean>>('inspections', {});
+    res.json(SEGMENTS.map((s) => ({ ...s, inspected: !!inspected[s.id] })));
+  });
+
+  /** Toggle "inspected" for a segment (or set it with { inspected: boolean }). Persisted. */
+  api.patch('/segments/:id/inspect', (req, res) => {
+    const id = req.params.id;
+    if (!SEGMENT_IDS.includes(id)) return res.status(404).json({ error: 'Segment not found' });
+    const want = req.body?.inspected;
+    if (want !== undefined && typeof want !== 'boolean') return res.status(400).json({ error: 'inspected must be a boolean' });
+    const inspected = store.read<Record<string, boolean>>('inspections', {});
+    inspected[id] = want ?? !inspected[id];
+    store.write('inspections', inspected);
+    res.json({ id, inspected: inspected[id] });
+  });
+
   api.get('/runs', (_req, res) => res.json(store.read<SimulationRun[]>('runs', []).slice(-50).reverse()));
 
   /** Save a snapshot of the current simulation (persisted across restarts). */
@@ -87,7 +108,9 @@ export function createApp(dataDir: string) {
       chapter: b.chapter ?? null,
       params: { length: p.length, inletPressure: p.inletPressure, breachPos: p.breachPos, breachSize: p.breachSize, noise: p.noise, drift: p.drift },
       physics: { label: b.physics.label, score: b.physics.score, pinpoint: b.physics.pinpoint ?? null },
-      ml: { label: b.ml.label, confidence: b.ml.confidence },
+      ml: { label: b.ml.label, confidence: Math.min(1, b.ml.confidence) },
+      segmentId: b.segmentId ?? null,
+      network: Array.isArray(b.network) ? b.network.map((n: { id: string; score: number; label: string }) => ({ id: n.id, score: n.score, label: n.label })) : null,
     };
     runs.push(run);
     store.write('runs', runs.slice(-500));
@@ -123,5 +146,12 @@ function validateRun(b: Record<string, any>, p: Record<string, any>): string | n
   if (!b.physics || !PHYSICS_LABELS.includes(b.physics.label) || !isNum(b.physics.score) || b.physics.score < 0 || b.physics.score > 100) return 'physics must have a valid label and a score between 0 and 100';
   if (b.physics.pinpoint !== undefined && b.physics.pinpoint !== null && !isNum(b.physics.pinpoint)) return 'physics.pinpoint must be a number or null';
   if (!b.ml || !CLASSES.includes(b.ml.label) || !isNum(b.ml.confidence) || b.ml.confidence < 0 || b.ml.confidence > 1 + 1e-9) return 'ml must have a valid label and a confidence between 0 and 1';
+  if (b.segmentId !== undefined && b.segmentId !== null && !SEGMENT_IDS.includes(b.segmentId)) return 'segmentId must be one of ' + SEGMENT_IDS.join(', ');
+  if (b.network !== undefined && b.network !== null) {
+    if (!Array.isArray(b.network) || b.network.length > SEGMENT_IDS.length) return 'network must be an array of up to 6 segments';
+    for (const n of b.network) {
+      if (!n || !SEGMENT_IDS.includes(n.id) || !isNum(n.score) || n.score < 0 || n.score > 100 || !PHYSICS_LABELS.includes(n.label)) return 'each network entry needs a valid id, a score 0–100 and a label';
+    }
+  }
   return null;
 }

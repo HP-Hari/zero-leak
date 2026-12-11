@@ -8,6 +8,12 @@ export const LABEL_STYLE: Record<string, { text: string; color: string; bg: stri
   SENSOR_FAULT: { text: 'Sensor fault', color: '#6d28d9', bg: '#f5f3ff', ring: '#ddd6fe', Icon: Gauge },
 };
 
+export const CHIP_TONE: Record<string, string> = {
+  bad: 'bg-red-50 text-red-700 ring-red-200',
+  warn: 'bg-amber-50 text-amber-800 ring-amber-200',
+  info: 'bg-violet-50 text-violet-700 ring-violet-200',
+};
+
 export const BAR_COLOR: Record<string, string> = {
   NORMAL: '#10b981',
   GRADUAL_LEAK: '#f59e0b',
@@ -24,7 +30,7 @@ export function LabelBadge({ label, size = 'sm' }: { label: string; size?: 'sm' 
       style={{ color: s.color, background: s.bg, ['--tw-ring-color' as string]: s.ring }}
     >
       <s.Icon size={size === 'lg' ? 18 : 13} />
-      {label}
+      {s.text}
     </span>
   );
 }

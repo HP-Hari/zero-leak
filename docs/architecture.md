@@ -1,14 +1,14 @@
-# Zero Leak Lab — Architecture
+# Zero Leak — Architecture
 
 ```
  ┌──────────────────────────── Browser (React + Vite) ─────────────────────────────┐
- │  useLab (4 Hz sensor clock, chapter scripts)                                     │
+ │  useNetwork (4 Hz clock over NetworkSim: 6 segments, demo scenarios)             │
  │     │  sampleSensors(params) ──► FormulaEngine.push() ──► Evaluation + 6 features │
  │     │                                                     │                      │
  │     │                                   predictProba(forest, features) ◄─────────┤
  │     ▼                                                                            │
  │  PipeCanvas (60 fps: trueState(params) drives fluid, breach, acoustics, gauges)  │
- │  MathCard (formulas with live values)  ·  MlCard (verdict / metrics / waveforms) │
+ │  ZoneView · InspectionQueue · DiagnosisCard · SignalsReplay · ModelQuality       │
  └───────────────────────────────┬─────────────────────────────────────────────────┘
                                  │ /api (Vite proxy)
  ┌───────────────────────────────▼──────── Express API ────────────────────────────┐
@@ -17,6 +17,10 @@
  └──────────────────────────────────────────────────────────────────────────────────┘
         both sides import the same shared/physics.ts, dataset.ts, forest.ts
 ```
+
+## 0. Network and UI
+
+`shared/network.ts` runs six independent segments (S1–S6, Zones A–C), each with its own sensors, rule engine and 5-minute history, stepped together every 250 ms. Demo scenarios script one segment at a time: gradual crack on S3, burst on S6, drift on S5. `rankQueue()` orders segments by ML risk (1 − P(normal)), then by leak score. `shared/insights.ts` turns each evaluation into plain-language signal chips, a recommended action and a one-line explanation. **The UI shows only these results and the ML verdict; no formulas are displayed.** The browser runs the trained forest on each segment's features every tick. Inspection status persists in `backend/data/inspections.json`.
 
 ## 1. Physical model (`trueState`)
 

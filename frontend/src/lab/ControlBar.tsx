@@ -24,17 +24,17 @@ function Slider({ label, value, display, min, max, step, onChange }: { label: st
 export default function ControlBar({ params: p, playing, onChange, onStep, onSave, savedCount }: Props) {
   return (
     <div className="card flex flex-wrap items-end gap-x-6 gap-y-2 px-4 py-2.5">
-      <Slider label="Pipe length L" value={p.length} display={`${p.length} m`} min={200} max={1000} step={10} onChange={(v) => onChange({ length: v })} />
-      <Slider label="Inlet pressure P_in" value={p.inletPressure} display={`${p.inletPressure.toFixed(1)} bar`} min={2} max={8} step={0.1} onChange={(v) => onChange({ inletPressure: v })} />
+      <Slider label="Pipe length" value={p.length} display={`${p.length} m`} min={200} max={1000} step={10} onChange={(v) => onChange({ length: v })} />
+      <Slider label="Pump pressure" value={p.inletPressure} display={`${p.inletPressure.toFixed(1)} bar`} min={2} max={8} step={0.1} onChange={(v) => onChange({ inletPressure: v })} />
       <Slider label="Breach size" value={p.breachSize} display={`${Math.round(p.breachSize * 100)}%`} min={0} max={1} step={0.01} onChange={(v) => onChange({ breachSize: v })} />
       <Slider label="Breach position" value={p.breachPos} display={`${Math.round(p.breachPos)} m`} min={0} max={p.length} step={1} onChange={(v) => onChange({ breachPos: v })} />
-      <Slider label="Sensor noise σ" value={p.noise} display={`${p.noise.toFixed(1)}×`} min={0} max={3} step={0.1} onChange={(v) => onChange({ noise: v })} />
+      <Slider label="Sensor noise" value={p.noise} display={`${p.noise.toFixed(1)}×`} min={0} max={3} step={0.1} onChange={(v) => onChange({ noise: v })} />
       <button
         onClick={() => onChange({ drift: p.drift > 0 ? 0 : 0.22 })}
         aria-pressed={p.drift > 0}
         className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold ring-1 transition ${p.drift > 0 ? 'bg-amber-50 text-amber-800 ring-amber-300' : 'bg-white text-slate-700 ring-slate-200 hover:bg-slate-50'}`}
       >
-        <Gauge size={14} /> {p.drift > 0 ? 'Sensor drift ON (−22%)' : 'Inject pressure sensor drift'}
+        <Gauge size={14} /> {p.drift > 0 ? 'Sensor drift ON (−22%)' : 'Make pressure sensor drift'}
       </button>
       <div className="flex items-center gap-2">
         {!playing && (

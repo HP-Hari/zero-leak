@@ -12,8 +12,19 @@ export interface ModelInfo {
   trainedAt: string;
 }
 
+export interface SegmentInfo {
+  id: string;
+  name: string;
+  zone: string;
+  length: number;
+  inletPressure: number;
+  inspected: boolean;
+}
+
 export interface RunPayload {
   chapter: number | null;
+  segmentId: string;
+  network: { id: string; score: number; label: string }[];
   params: { length: number; inletPressure: number; breachPos: number; breachSize: number; noise: number; drift: number };
   physics: { label: string; score: number; pinpoint: number | null };
   ml: { label: string; confidence: number };
@@ -31,4 +42,6 @@ export const api = {
   retrain: () => call<ModelInfo>('/ml/retrain', { method: 'POST', body: '{}' }),
   saveRun: (r: RunPayload) => call<{ id: number }>('/runs', { method: 'POST', body: JSON.stringify(r) }),
   runs: () => call<unknown[]>('/runs'),
+  segments: () => call<SegmentInfo[]>('/segments'),
+  inspect: (id: string) => call<{ id: string; inspected: boolean }>(`/segments/${id}/inspect`, { method: 'PATCH', body: '{}' }),
 };

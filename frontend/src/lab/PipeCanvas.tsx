@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react';
-import { baseline, mulberry32, trueState, WAVE_SPEED, type Evaluation, type PipeParams, type Reading } from '../../../shared/physics.ts';
+import { baseline, mulberry32, trueState, type Evaluation, type PipeParams, type Reading } from '../../../shared/physics.ts';
 
 interface Props {
+  title: string;
   params: PipeParams;
   reading: Reading | null;
   ev: Evaluation | null;
@@ -199,11 +200,11 @@ interface Pulse {
   born: number;
 }
 
-export default function PipeCanvas({ params, reading, ev, playing, resetToken, onPlace }: Props) {
+export default function PipeCanvas({ title, params, reading, ev, playing, resetToken, onPlace }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const live = useRef({ params, reading, ev, playing });
-  live.current = { params, reading, ev, playing };
+  const live = useRef({ title, params, reading, ev, playing });
+  live.current = { title, params, reading, ev, playing };
   const hover = useRef<number | null>(null);
   const geo = useRef<Geo | null>(null);
   const wet = useRef(0);
@@ -256,7 +257,7 @@ export default function PipeCanvas({ params, reading, ev, playing, resetToken, o
       raf = requestAnimationFrame(frame);
       const realDt = Math.min(0.05, (now - last) / 1000);
       last = now;
-      const { params: p, reading: rd, ev: e, playing: run } = live.current;
+      const { title: segTitle, params: p, reading: rd, ev: e, playing: run } = live.current;
       const dt = run ? realDt : 0;
       simTime += dt;
       const ctx = canvas.getContext('2d')!;
@@ -674,10 +675,6 @@ export default function PipeCanvas({ params, reading, ev, playing, resetToken, o
         ctx.arc(x, hy + 2 + R * 0.42 + 5, 4, 0, Math.PI * 2);
         ctx.fill();
         if (lit) ctx.restore();
-        if (leaking) {
-          const tArr = ((name === 'A' ? p.breachPos : p.length - p.breachPos) / WAVE_SPEED) * 1000;
-          label(ctx, x, hy + R * 0.42 + 24, `t_${name} = ${tArr.toFixed(1)} ms`, '#5b21b6', '#f5f3ff');
-        }
       };
       station(xA, 'A');
       station(xB, 'B');
@@ -707,10 +704,10 @@ export default function PipeCanvas({ params, reading, ev, playing, resetToken, o
       /* ---- caliper: true breach vs formula pinpoint ---- */
       if (leaking) {
         const y1 = cy - R * 1.45;
-        dimension(ctx, xA, xb, y1, `True breach ${p.breachPos.toFixed(0)} m`, '#047857');
+        dimension(ctx, xA, xb, y1, `Actual breach ${p.breachPos.toFixed(0)} m`, '#047857');
         if (e?.pinpoint != null) {
           const xp = m2x(e.pinpoint);
-          dimension(ctx, xA, xp, y1 - 26, `Pinpoint (L − v·Δt)/2 = ${e.pinpoint.toFixed(1)} m · error ${Math.abs(e.pinpoint - p.breachPos).toFixed(1)} m`, '#1d4ed8', true);
+          dimension(ctx, xA, xp, y1 - 26, `Estimated leak ≈ ${e.pinpoint.toFixed(0)} m from sensor A`, '#1d4ed8', true);
         }
       }
 
@@ -731,7 +728,7 @@ export default function PipeCanvas({ params, reading, ev, playing, resetToken, o
       ctx.font = '11px Inter, sans-serif';
       ctx.textAlign = 'left';
       ctx.fillStyle = '#475569';
-      ctx.fillText(`Cutaway: ${p.length} m ductile-iron main · acoustic waves shown in slow motion (real speed ${WAVE_SPEED} m/s)`, 12, roadTop - 8 > 10 ? roadTop - 8 : 12);
+      ctx.fillText(`${segTitle} · ${p.length} m main · leak noise travels to both sensors (shown in slow motion)`, 12, roadTop - 8 > 10 ? roadTop - 8 : 12);
     };
     raf = requestAnimationFrame(frame);
     return () => {
