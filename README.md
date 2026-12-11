@@ -8,32 +8,27 @@ Everything runs **100 % offline**: no API keys, no cloud, no paid services.
 
 ## Features
 
+The whole UI is a full-screen, light-mode **Interactive City Street Map**, with floating frosted cards on top.
+
 | Area | What you get |
 |---|---|
 | Detection | 5-pt SMA → normalised pressure drop / flow mismatch / vibration rise → weighted score (0.35 / 0.40 / 0.25) |
 | Severity | `NORMAL` < 35 · `GRADUAL_LEAK` 35–69 · `CRITICAL_LEAK` ≥ 70 reached slowly · `SUDDEN_BURST` ≥ 70 after a jump of ≥ 40 points within 3 readings · `SENSOR_FAULT` |
-| Explainability | Each alert lists the signals behind it ("Pressure drop: -12.9% below 4.2 bar baseline", …) |
-| Acoustic pinpoint | Two-sensor correlation delay → "Dig at 185m from V4" (shown on queue cards, map ✕ marker and tooltip) |
-| Time-to-critical | Linear trend of the last 10 scores → "Est. 0.5 hrs to critical burst" on gradual leaks |
-| Sensor-fault guard | A pressure drop with no flow loss and no acoustic signature → `SENSOR_FAULT`, so no crew is sent for a broken transducer |
-| **Live digital twin** | A large map with a **2D Twin / 3D City** switch. **2D:** city blocks, roads with glowing mains underneath, flowing water particles (speed follows flow; water visibly escapes at leaks), round pressure dials on every pipe, spray jets at bursts, puddles that grow with the water lost, sonar rings, junction residuals. **3D (Three.js):** an orbitable city with x-ray streets, glowing pipes with flowing water, water fountains bursting up through the road, puddles, a pulsing red alarm light, clickable valve wheels and labels |
-| **Always-live clock** | Time runs from the moment the page opens: ⏸/▶ and **1× / 5× / 20×** (1× = one sim-minute per second, one reading every 5 s). **Auto incidents** start random gradual leaks, bursts and sensor faults, so problems develop in front of you. A live event log narrates detections, escalations, crews and repairs |
-| **Camera auto-zoom** | When a new alarm appears, the 2D camera glides (or the 3D camera flies) to the leak, then returns to the full network |
-| **Crew trucks** | **Dispatch Crew** sends a truck from the Crew Yard along the roads to the acoustic dig point (headlights and flashing beacon). On site it repairs for 30 sim-minutes with a progress ring, then the pipe is fixed, its valve reopened and it returns to normal: a full detect → dispatch → repair loop |
-| Network view | SVG tree Reservoir → S1 → {S2 → S5, S4 → {S3, S6}}, zones A/B/C, valves V1–V6, junction mass-balance residuals |
-| Cost of loss | Non-revenue water ₹/day and wasted pumping energy kWh/day in the KPI bar |
-| Valve isolation | "Preview Valve Isolation" drawer: which valve to close, water saved per day, and which pipes are shut off vs still supplied |
-| Valve shut-off | Click any valve V1–V6 on the map to close or reopen it (stored in SQLite). The flow animation stops, the cut-off pipes dim, and a live **"Simulated Water Saved (L/hr)"** banner updates; KPIs drop the isolated loss |
-| Live feel | A Web-Audio sonar chime when a segment newly bursts (muted by default; one click to unmute), sonar rings at burst dig points, and gauges that "breathe" (±0.02 bar) while the Live Feed runs |
-| Demo Tour | A "Demo Tour" pill starts a guided 4-step, sub-3-minute walkthrough with spotlights and a timer: S6 burst & pinpoint → S4 replay → isolate V6 → reload and verify SQLite persistence |
-| Replay | Pressure / flow mismatch / vibration / score small multiples; Raw ↔ SMA toggle; Play/Pause + timeline slider; table view |
-| Demo controls | Simulate Gradual Leak (S2, escalates with every click), Sudden Burst (S3), Sensor Fault (S5), Live Feed, Reset, Manual Reading (with valid/invalid presets) |
-| Persistence | SQLite (`better-sqlite3`): readings, scenarios and crew-dispatch status survive reloads and restarts |
+| City street map | Pan (drag) and zoom (scroll or the +/− buttons) over a 1400 × 900 city: named avenues (North Trunk Ave, East Feeder Rd, Central Sub-Main Blvd, South Loop St, West Connector Ln, Old Town Cast-Iron Way), blocks and buildings, parks with trees, City Reservoir, Public Works Depot, District Hospital (Zone B), Old Town Market (Zone C) |
+| Water mains | Run under the avenues (S1 → S2 → S5, S1 → S4 → S3/S6). Water droplets flow inside each main (speed follows flow; water visibly escapes at a leak). Emerald = normal · amber + a growing puddle = gradual leak · crimson + spray jets + sonar rings at the acoustic dig point = burst / critical · purple dashed = sensor fault |
+| Street valves | Click V1–V6 on the map to close or reopen them (persisted). Flow stops downstream, and a floating **"Valve V6 Closed · Saving X L/hr"** pill appears with a Reopen button |
+| Pipe popover | Click any main to get a street-level card: severity, score, dig point, the signals behind the alert, plus **Simulate Gradual Leak / Trigger Burst / Simulate Sensor Drift / View Signal Chart** for that pipe |
+| Dispatch panel | Collapsible right panel: the ranked inspection queue with street & zone, severity, score bar, **"Dig 186m from Valve V6"**, time-to-critical, loss, and **Dispatch Repair Crew**. That button persists `inspected` and sends a truck from the depot along the streets; the crew repairs on site, then the main returns to service |
+| Signal drawer | Slide-up drawer: header with street, upstream valve, pinpoint and ΔP / ΔQ / vibration chips. Raw (dotted) vs 5-point SMA (solid) charts for pressure, flow mismatch and vibration, with a play/pause scrubber, plus the valve-isolation blast radius (streets isolated vs still supplied) |
+| Live clock | Runs from page load: Pause, **1x / 5x / 20x** (1x = one sim-minute per second). Optional random incidents (shuffle icon). New alarms raise a toast and the camera glides to them |
+| Header metrics | Active Leaks · Total Water Loss (L/hr) · NRW Impact (₹/day and wasted pumping kWh/day) |
+| Inject Sensor Reading | Modal with presets: Valid Normal, Gradual Leak, Sensor Drift, Invalid Negative Input (shows the server's HTTP 400 inline) |
+| Persistence | SQLite (`better-sqlite3`): readings, scenarios, valve states and crew dispatch survive reloads and restarts |
 
 ## Stack
 
 - **Backend:** Node.js 20+ · Express · TypeScript (run with `tsx`) · better-sqlite3
-- **Frontend:** React 18 · Vite · Tailwind CSS v4 · Recharts · Lucide icons · Three.js via @react-three/fiber + drei (3D view, lazy-loaded)
+- **Frontend:** React 18 · Vite · Tailwind CSS v4 · Recharts · Lucide icons (SVG + canvas map, no map tiles or external services)
 - **Tests:** Node's built-in test runner (`node --test`) + supertest
 
 ## Setup & run
@@ -56,21 +51,13 @@ The database is created and seeded automatically on first start (6 segments × 3
 
 ### Suggested 2-minute demo
 
-**Just watch:** open the page and leave it running at 5×. Incidents appear, the camera flies to them, and the event log explains what happened. Click **Dispatch Crew** on an alert and watch the truck drive out and fix it. Switch to **3D City** for the street view.
-
-**Guided option:** click **Demo Tour** in the top bar and follow the four spotlights. It resets the data, then walks through the burst, the replay, the valve isolation, and a page reload that proves persistence.
-
-**Manual option:**
-
-1. On load: **S6** is a *sudden burst* (#1, red, pulsing) and **S4** a *gradual leak* (#2, amber, with a countdown). Everything else is normal.
-2. Click **Simulate Gradual Leak (S2)** three times and watch S2 climb from about 39 to 63 to 78 (Normal → Gradual → Critical). It never becomes a "burst", because it rose slowly.
-3. Click **Simulate Sudden Burst (S3)**. S3 jumps to 100 and moves to the top of the queue.
-4. Click **Simulate Sensor Fault (S5)**. S5 is flagged grey as a *sensor fault*, not a leak, and adds no water loss.
-5. Select any pipe, press **Replay**, and watch the leak unfold; toggle **Raw / 5-Point SMA**.
-6. Open **Preview Valve Isolation** on S4 to see its blast radius. Click **Dispatch Crew**, reload the page, and the status is still there.
-7. Click the **V6** valve on the map. S6 dims, its flow animation stops, and the banner shows the water saved. Click it again to reopen.
-8. **+ Manual Reading → Invalid Negative Pressure (-2 bar) → Submit** shows the backend's `400` and stores nothing.
-9. Turn on **Live Feed** (and the 🔈 sound toggle): the network advances one 5-minute step every 3 s.
+1. Open the app. **S6 Old Town Cast-Iron Way** is spraying (burst, #1 in the queue) and **S4 Central Sub-Main Blvd** has an amber puddle (gradual leak with a time-to-critical countdown).
+2. Click the S6 main. The popover lists the signals and "Dig 186m from Valve V6". Click **View Signal Chart** and press **Replay** to watch the burst develop (raw vs SMA).
+3. Click valve **V6** on the street. Flow stops and the pill shows the water saved. Open the blast-radius section in the drawer.
+4. Click **Dispatch Repair Crew** on S6. A truck drives from the Public Works Depot, repairs on site, and the main goes green again.
+5. Click the **S2 East Feeder Rd** main → **Simulate Gradual Leak** and watch it turn amber at 5x.
+6. **+ Inject Sensor Reading → Invalid Negative Input (Test HTTP 400) → Submit** shows the server's 400; nothing is stored.
+7. **Reset City Grid** restores the seeded baseline.
 
 ## API reference
 
@@ -161,9 +148,9 @@ backend/src/   algorithm.ts (SMA, score, severity, explainer, pinpoint, countdow
                scenarios.ts (deterministic synthetic telemetry generator)
                db.ts · routes.ts · app.ts · server.ts
 backend/tests/ algorithm.test.ts · api.test.ts
-frontend/src/  App.tsx (live clock, crews, incidents, events) · api.ts · sound.ts
-               twin/{TwinPanel, Twin2D, Twin3D, geometry}.tsx
-               components/{InspectionQueue, ReplayChart, ManualInputModal, ValveIsolationDrawer, DemoTour}.tsx
+frontend/src/  App.tsx (header, live clock, crews, incidents, toasts) · api.ts · severity.tsx
+               map/{city.ts (streets, mains, landmarks, routes), CityStreetMap.tsx (pan/zoom SVG + canvas)}
+               components/{DispatchPanel, PipePopover, SignalDrawer, ManualInputModal}.tsx
 docs/          architecture.md · ai-disclosure.md
 ```
 
