@@ -1,35 +1,34 @@
-import type { ChartReading, Isolation, ManualReading, NetworkInfo, SegmentEval } from './types';
+import type { Forest, Metrics } from '../../shared/forest.ts';
 
-export class ApiError extends Error {
-  constructor(public status: number, message: string) {
-    super(message);
-  }
+export interface ModelInfo {
+  forest: Forest;
+  metrics: Metrics;
+  classes: string[];
+  features: string[];
+  seed: number;
+  nTrees: number;
+  samples: { total: number; train: number; test: number };
+  trainMs: number;
+  trainedAt: string;
+}
+
+export interface RunPayload {
+  chapter: number | null;
+  params: { length: number; inletPressure: number; breachPos: number; breachSize: number; noise: number; drift: number };
+  physics: { label: string; score: number; pinpoint: number | null };
+  ml: { label: string; confidence: number };
 }
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`/api${path}`, {
-    ...init,
-    headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
-  });
+  const res = await fetch(`/api${path}`, { ...init, headers: { 'Content-Type': 'application/json' } });
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new ApiError(res.status, body.error ?? `Request failed (${res.status})`);
+  if (!res.ok) throw new Error(body.error ?? `Request failed (${res.status})`);
   return body as T;
 }
 
-export type SimAction = 'gradual-leak' | 'sudden-burst' | 'sensor-fault' | 'normal' | 'tick' | 'reset';
-
 export const api = {
-  segments: () => call<SegmentEval[]>('/segments'),
-  network: () => call<NetworkInfo>('/network'),
-  readings: (id: string, limit = 120) => call<{ segment: SegmentEval; readings: ChartReading[] }>(`/segments/${id}/readings?limit=${limit}`),
-  tick: (steps: number) => call<{ segments: SegmentEval[]; network: NetworkInfo }>(`/simulate/tick?steps=${steps}`, { method: 'POST' }),
-  startScenario: (id: string, scenario: 'normal' | 'gradual' | 'burst' | 'sensor_fault') =>
-    call<SegmentEval>(`/segments/${id}/scenario`, { method: 'POST', body: JSON.stringify({ scenario }) }),
-  repair: (id: string) => call<SegmentEval>(`/segments/${id}/repair`, { method: 'POST' }),
-  isolation: (id: string) => call<Isolation>(`/segments/${id}/isolation`),
-  toggleInspect: (id: string) => call<SegmentEval>(`/segments/${id}/inspect`, { method: 'PATCH' }),
-  setValve: (id: string, open?: boolean) =>
-    call<{ segment: SegmentEval; kpis: NetworkInfo['kpis'] }>(`/segments/${id}/valve`, { method: 'PATCH', body: JSON.stringify(open === undefined ? {} : { open }) }),
-  simulate: (action: SimAction) => call<{ segments: SegmentEval[]; network: NetworkInfo }>(`/simulate/${action}`, { method: 'POST' }),
-  addReading: (r: ManualReading) => call<SegmentEval>('/readings', { method: 'POST', body: JSON.stringify(r) }),
+  model: () => call<ModelInfo>('/ml/model'),
+  retrain: () => call<ModelInfo>('/ml/retrain', { method: 'POST', body: '{}' }),
+  saveRun: (r: RunPayload) => call<{ id: number }>('/runs', { method: 'POST', body: JSON.stringify(r) }),
+  runs: () => call<unknown[]>('/runs'),
 };

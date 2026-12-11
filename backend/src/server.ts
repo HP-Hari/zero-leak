@@ -1,11 +1,7 @@
 import 'dotenv/config';
-import { createApp } from './app.js';
-import { openDb } from './db.js';
+import { createApp } from './app.ts';
 
 const PORT = Number(process.env.PORT ?? 4000);
-const DB_PATH = process.env.DB_PATH ?? './zeroleak.db';
+const DATA_DIR = process.env.DATA_DIR ?? './data';
 
-const db = openDb(DB_PATH);
-createApp(db).listen(PORT, () => {
-  console.log(`Zero Leak API listening on http://localhost:${PORT}/api (db: ${DB_PATH})`);
-});
+createApp(DATA_DIR).listen(PORT, () => console.log(`Zero Leak Lab API on http://localhost:${PORT}/api (data: ${DATA_DIR})`));

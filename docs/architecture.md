@@ -1,195 +1,77 @@
-# Zero Leak — Architecture
-
-## 1. System overview
+# Zero Leak Lab — Architecture
 
 ```
- ┌─────────────────────────── Browser (React + Vite, :5173) ───────────────────────────┐
- │  KPI bar & demo controls   ZoneMap (SVG)   InspectionQueue   ReplayChart (Recharts) │
- │        │                       │                 │                  │               │
- │        └──────────── fetch /api/* (Vite dev proxy → :4000) ─────────┘               │
- └───────────────────────────────────────┬─────────────────────────────────────────────┘
-                                         │ JSON over HTTP
- ┌───────────────────────── Express API (Node + TypeScript, :4000) ────────────────────┐
- │ routes.ts ── validation (400/404) ── evaluate every segment on each request          │
- │     │                                                                                │
- │     ├─ algorithm.ts  SMA → features → score → severity → reasons → pinpoint/ETA      │
- │     ├─ topology.ts   network tree, junction mass balance, NRW ₹, energy, isolation   │
- │     └─ scenarios.ts  deterministic synthetic telemetry (normal/gradual/burst/fault)  │
- │ db.ts ── better-sqlite3 (WAL) ── zeroleak.db  (idempotent seed on first start)       │
- └──────────────────────────────────────────────────────────────────────────────────────┘
+ ┌──────────────────────────── Browser (React + Vite) ─────────────────────────────┐
+ │  useLab (4 Hz sensor clock, chapter scripts)                                     │
+ │     │  sampleSensors(params) ──► FormulaEngine.push() ──► Evaluation + 6 features │
+ │     │                                                     │                      │
+ │     │                                   predictProba(forest, features) ◄─────────┤
+ │     ▼                                                                            │
+ │  PipeCanvas (60 fps: trueState(params) drives fluid, breach, acoustics, gauges)  │
+ │  MathCard (formulas with live values)  ·  MlCard (verdict / metrics / waveforms) │
+ └───────────────────────────────┬─────────────────────────────────────────────────┘
+                                 │ /api (Vite proxy)
+ ┌───────────────────────────────▼──────── Express API ────────────────────────────┐
+ │ ml.ts: generateDataset(1000/class) → 80/20 split → trainForest(25) → evaluate()  │
+ │ store.ts: backend/data/{model,benchmarks,runs}.json (atomic writes)              │
+ └──────────────────────────────────────────────────────────────────────────────────┘
+        both sides import the same shared/physics.ts, dataset.ts, forest.ts
 ```
 
-Scores are **never stored**: they are recomputed from the raw readings on every request, so the database cannot hold a stale or hand-set label.
+## 1. Physical model (`trueState`)
 
-## 2. Network topology
+With pump pressure P_in, baseline flow Q₀ = 120·√(P_in/4.5) L/s, baseline downstream pressure P_base = 0.94·P_in, breach opening s ∈ [0, 1] at x metres from sensor A:
 
-```
-Reservoir ─V1─ S1 Main Trunk North (A, 300 L/s) ─ J1 ─┬─V2─ S2 East Feeder (A, 110 L/s) ─ J2 ──V5─ S5 West Connector (C, 85 L/s)
-                                                      └─V4─ S4 Central Sub-Main (B, 175 L/s) ─ J3 ─┬─V3─ S3 South Loop (B, 70 L/s)
-                                                                                                  └─V6─ S6 Old Town Cast-Iron (C, 95 L/s)
-```
-
-Baseline flows are chosen so every junction balances. Parent outflow (with the 0.6 % normal meter gap) = child inflows + customer offtake (J1 ≈ 13.2, J2 ≈ 24.3, J3 ≈ 8.9 L/s).
-
-> **Deviation from the original brief:** the brief's baselines (S1 = 120 L/s feeding S2 + S4 = 195 L/s) cannot balance once the network is a tree. The flows were rescaled. Pressure and vibration baselines are unchanged.
-
-## 3. SQLite schema
-
-```sql
-CREATE TABLE segments (
-  id TEXT PRIMARY KEY,                 -- 'S1'..'S6'
-  name TEXT NOT NULL,
-  zone TEXT NOT NULL,                  -- 'Zone A' | 'Zone B' | 'Zone C'
-  length_meters REAL NOT NULL,
-  baseline_pressure REAL NOT NULL,     -- bar
-  baseline_flow REAL NOT NULL,         -- L/s
-  baseline_vibration REAL NOT NULL,    -- dB
-  inspected INTEGER NOT NULL DEFAULT 0,
-  upstream_valve TEXT NOT NULL,        -- 'V1'..'V6'
-  parent_id TEXT REFERENCES segments(id),
-  scenario TEXT NOT NULL DEFAULT 'normal',   -- normal | gradual | burst | sensor_fault
-  scenario_step INTEGER NOT NULL DEFAULT 0,  -- how far the simulated scenario has progressed
-  valve_open INTEGER NOT NULL DEFAULT 1      -- simulated upstream valve state (1 open, 0 closed)
-);
-
-CREATE TABLE readings (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  segment_id TEXT NOT NULL REFERENCES segments(id),
-  timestamp TEXT NOT NULL,             -- ISO-8601, 5-minute steps
-  pressure REAL NOT NULL,              -- bar
-  flow_in REAL NOT NULL,               -- L/s upstream meter
-  flow_out REAL NOT NULL,              -- L/s downstream meter
-  vibration REAL NOT NULL,             -- dB RMS
-  acoustic_delay_ms REAL NOT NULL DEFAULT 0  -- leak-noise arrival-time difference between the two end sensors
-);
-```
-
-**Seed** (only when `segments` is empty): 6 segments × 30 readings. S4 is a gradual leak over the last 15 points (seeded score ≈ 49). S6 is a sudden burst over the last 4 points (score 100). S1, S2, S3 and S5 are normal with sensor noise and a ±2 % diurnal swing. Noise comes from a seeded PRNG (mulberry32), so the demo is reproducible.
-
-## 4. Signal-processing pipeline (`algorithm.ts`)
-
-**Step 1 — 5-point SMA.** For readings r₁…r_k, N = min(5, k):
-
-  P̄ = (1/N) Σ Pᵢ,  Q̄_in = (1/N) Σ Q_in,i,  Q̄_out = (1/N) Σ Q_out,i,  V̄ = (1/N) Σ Vᵢ
-
-The rolling SMA is also computed at every index for the Raw-vs-Smoothed charts.
-
-**Step 2 — positive deviations.**
-
-  ΔP% = max(0, (P_base − P̄) / P_base)
-  ΔQ% = max(0, (Q̄_in − Q̄_out) / Q̄_in)  (0 if Q̄_in = 0)
-  ΔV% = max(0, (V̄ − V_base) / V_base)
-
-**Step 3 — score.**
-
-  LeakScore = round(min(100, 100 × [0.35·ΔP%/0.25 + 0.40·ΔQ%/0.20 + 0.25·ΔV%/0.60]))
-
-Worked example (spec): P̄ 3.74, Q̄ 100 → 86, V̄ 30.5 on S4 baselines gives 0.1533 + 0.2800 + 0.2522 → **69**. This is checked by a unit test.
-
-**Step 4 — severity.**
-
-| Condition (evaluated in order) | Severity |
+| Quantity | Model |
 |---|---|
-| ΔP% > 0.15 and ΔQ% < 0.03 and ΔV% < 0.15 | `SENSOR_FAULT` |
-| score < 35 | `NORMAL` |
-| 35 ≤ score < 70 | `GRADUAL_LEAK` |
-| score ≥ 70 and, within the current alert episode, the score rose ≥ 40 points over 3 readings | `SUDDEN_BURST` |
-| score ≥ 70 otherwise | `CRITICAL_LEAK` |
+| Leak flow | q = 0.45·s^1.3·Q₀ (orifice-like) |
+| Inflow / outflow | Q_in = Q₀ + 0.4q · Q_out = Q₀ − 0.6q |
+| Pressure at B | P_B = P_base·(1 − 0.45·s^1.2) |
+| Vibration | V = 18 dB·(1 + 1.6·s^1.1) |
+| Acoustic delay | Δt = t_B − t_A = (L − 2x)/v, v = 1200 m/s (0 when there is no leak) |
+| Sensor drift | station B reads P_B·(1 − d) while everything else is unchanged |
 
-> **Deviation from the brief:** the brief classified *any* score ≥ 70 as a burst. A slow leak that grows large is not a burst, so the onset rate is used to tell them apart. A slow climb never jumps 40 points in 15 minutes (≈ 25–28 at most in testing), while a burst jumps 60–100. The *alert episode* is the trailing run of readings with score ≥ 35, so the label stays "burst" for as long as that alert lasts.
+Sensors add Gaussian noise scaled by σ: 0.04 bar, 0.9 L/s, 0.9 dB, 1.5 ms. Samples arrive every 250 ms.
 
-**Reasons** (exact strings): pressure drop when ΔP% ≥ 5 %; flow mismatch when ΔQ% ≥ 3 %; vibration spike when ΔV% ≥ 15 %; otherwise "All hydraulic and acoustic signals within normal operating tolerances". Sensor faults add "Hydraulic-acoustic mismatch: Pressure sensor drift suspected (flow & vibration normal)".
+## 2. Formula engine (`FormulaEngine.push`)
 
-**Estimated loss** (leak severities only): `max(0, round((Q̄_in − Q̄_out − 0.01·Q̄_in) × 3600))` L/hr. The 1 % metering tolerance keeps healthy pipes (≈ 0.6 % gap) from adding phantom loss.
+Exactly the steps in the README table: 5-pt SMA → ΔP/ΔQ/ΔV → weighted score → ΔS₃ → rule classification → pinpoint. The burst rule uses the **peak ΔS₃ within the current alert episode** (consecutive samples with S ≥ 35). That way a rupture stays a SUDDEN_BURST after the derivative settles, instead of decaying to CRITICAL a second later. A slowly growing crack that crosses 70 never jumps ≥ 40 in 3 samples, so it is CRITICAL_LEAK.
 
-**Acoustic pinpoint.** Leak noise reaches the two end sensors with a delay Δt. With wave speed v = 1200 m/s:
+**Assumption note:** the challenge brief's formula symbols were not legible in the copy we received. The thresholds above (25% / 20% / 60% critical deviations, 0.35 / 0.40 / 0.25 weights, 35 / 70 bands, 40-point jump, 15% / 3% / 15% drift cross-check, v = 1200 m/s) follow the team's earlier specification.
 
-  digDistance = round(clamp((L − v·Δt) / 2, 0, L)) metres from the upstream valve
+## 3. Dataset and model
 
-Δt is the mean of the non-zero delays in the SMA window. Seeded values: S4 ≈ 150 ms → 185 m from V4; S6 ≈ 190 ms → 186 m from V6. (A sub-millisecond Δt would put every leak at mid-pipe, which is why the delays are in the 100 ms range.)
+`simulateScenario(class)` runs 6 healthy samples, then the scenario:
 
-**Time-to-critical** (gradual leaks only): least-squares slope of the last 10 scores × 12 readings/hr;
-`hoursToCritical = slope > 0.5 ? max(0.5, round1((70 − score)/slope)) : null`. The target is 70, the critical threshold.
-
-## 5. Network analytics (`topology.ts`)
-
-- **Junction residual** = parent Q̄_out − Σ child Q̄_in − expected offtake. Within ±max(1.5 L/s, 2 %) counts as balanced. A large residual means the meters disagree at the junction, not inside a pipe. (A manually-entered S1 burst reading, for example, shows up as an unbalanced J1.)
-- **NRW cost** = Σ loss L/hr × 24 × ₹0.045/L. **Wasted energy** = Σ loss × 24 / 1000 × 0.65 kWh/m³.
-- **Live valve shut-off:** `PATCH /api/segments/:id/valve` stores `valve_open`. A segment is *isolated* when its own valve or any ancestor's valve is closed. Isolated segments keep reporting telemetry (the sensors are still there), but their estimated loss moves from `totalLossLph` into `waterSavedLph`, and NRW cost and energy are computed only from non-isolated loss. Older database files get the column via a startup migration.
-- **Valve isolation preview:** closing a segment's upstream valve shuts that segment and all its descendants. The preview reports water saved (L/day), NRW avoided, interrupted supply, and affected vs still-supplied pipes.
-
-## 6. Simulation model (`scenarios.ts`)
-
-Every simulation advances the **whole network** by whole 5-minute ticks, so all segments stay time-aligned. Leak flow is added to the leaking pipe's inflow and to every upstream pipe's in/out flows, which keeps the junctions physically balanced.
-
-| Scenario | Profile per step s |
+| Class | Scenario |
 |---|---|
-| gradual | g = min(1, 0.28·s^0.4): ΔP = 0.25g, ΔQ = 0.20g, ΔV = 0.60g (score ≈ 100g). Each click adds 5 steps, giving ≈ 39 / 63 / 78 on S2 |
-| burst | ΔP 0.28, ΔQ 0.32, ΔV 2.2 immediately |
-| sensor_fault | pressure reads min(0.24, 0.06s) low; flow and vibration are untouched |
+| NORMAL | intact pipe (30% have a sub-3% weep), 4–15 more samples |
+| GRADUAL_LEAK | opening ramps to 8–60% over 10–50 samples; observed from 35% of the ramp onward |
+| SUDDEN_BURST | 50–100% opening at once; observed 1–20 samples after rupture |
+| SENSOR_FAULT | drift 10–32%, pipe intact |
 
-## 7. Interactive City Street Map (frontend)
+The label is the generating scenario (ground truth), not the rule output, so the forest learns the physics rather than copying the rules. CART trees split on Gini impurity over √6 random features per node, with bootstrap sampling. Importance is the impurity decrease weighted by node size, normalised. Metrics are computed on the 800 held-out samples.
 
-- **Layout.** The map fills the viewport. The header, the dispatch panel (360 px), the signal drawer (420 px) and the modal float above it as frosted cards. The camera centres targets in the space those cards leave free.
-- **Map.** `map/city.ts` defines a 1400 × 900 city: streets, blocks, landmarks, trees and the mains under the avenues. `CityStreetMap.tsx` renders the static city as SVG (memoised) and the moving parts on a canvas: water droplets, spray, trucks. One `requestAnimationFrame` loop drives pan/zoom (the camera lives in refs, so panning never re-renders React), fly-to animation, the canvas, and pinning the pipe popover to its world anchor.
-- **Clock.** `App.tsx` runs a 400 ms loop. At speed *s* it accumulates *s* × 0.08 readings per loop (1x ≈ one 5-minute reading every 5 s) and calls `POST /api/simulate/tick?steps=n`. The response carries re-evaluated segments and KPIs.
-- **Incidents and pipe actions.** `POST /api/segments/:id/scenario` starts an incident (from the popover or the optional random-incident timer). When paused, the popover also advances the clock by 5 / 3 / 5 readings so the result is visible at once. Detection is always the scoring algorithm's job.
-- **Crews.** Dispatch persists `inspected = 1` and starts a truck on `truckRoute()`: depot → North Trunk Ave → each parent main → the acoustic dig point. The 6.5 s drive runs in real time; the 6-reading repair (30 sim-min) advances with the clock, then `POST /api/segments/:id/repair` returns the main to service.
-- All animation is presentation only. Every number shown comes from the backend evaluation.
-
-## 8. Sample payloads
-
-`GET /api/segments` (one item, abridged):
-
-```json
-{
-  "id": "S4", "name": "Central Sub-Main", "zone": "Zone B", "length_meters": 550,
-  "baseline_pressure": 4.2, "baseline_flow": 175, "baseline_vibration": 19,
-  "inspected": false, "upstream_valve": "V4", "parent_id": "S1",
-  "latestRaw": { "timestamp": "2026-12-11T07:20:00.000Z", "pressure": 3.612, "flow_in": 242.6, "flow_out": 218.69, "vibration": 25.23, "acoustic_delay_ms": 150.21 },
-  "smoothed": { "pressure": 3.657, "flow_in": 230.27, "flow_out": 210.14, "vibration": 25.11, "acoustic_delay_ms": 150.5 },
-  "features": { "pressureDropPct": 0.1293, "flowMismatchPct": 0.0874, "vibrationRisePct": 0.3214 },
-  "leakScore": 49,
-  "severity": "GRADUAL_LEAK",
-  "reasons": [
-    "Pressure drop: -12.9% below 4.2 bar baseline",
-    "Flow mismatch: 20.1 L/s unaccounted loss (8.7%)",
-    "Acoustic vibration spike: +32% above 19 dB baseline"
-  ],
-  "estimatedLossLph": 64185,
-  "digDistanceMeters": 185,
-  "digHint": "Dig at 185m from V4",
-  "hoursToCritical": 0.5,
-  "scoreHistory": [36, 40, 43, 46, 49]
-}
-```
-
-`POST /api/readings` with invalid input:
+## 4. Sample payloads
 
 ```http
-POST /api/readings
-{ "segment_id": "S1", "pressure": -5, "flow_in": 100, "flow_out": 95, "vibration": 20 }
+POST /api/ml/predict
+{ "features": [0.37, 0.32, 1.34, 99, 0.84, 115.6] }
+→ 200 { "label": "SUDDEN_BURST", "probabilities": { "NORMAL": 0, "GRADUAL_LEAK": 0, "SUDDEN_BURST": 1, "SENSOR_FAULT": 0 } }
 
-HTTP/1.1 400 Bad Request
-{ "error": "pressure must be greater than 0 and at most 25 bar" }
+POST /api/ml/predict
+{ "features": [1, 2, 3] }
+→ 400 { "error": "features must be an array of 6 finite numbers: pressureDropPct, ..." }
+
+POST /api/runs
+{ "chapter": 2, "params": { "length": 500, "inletPressure": 4.5, "breachPos": 185, "breachSize": 0.35, "noise": 1, "drift": 0 },
+  "physics": { "label": "GRADUAL_LEAK", "score": 61, "pinpoint": 184.6 }, "ml": { "label": "GRADUAL_LEAK", "confidence": 0.96 } }
+→ 201 { "id": 1, "savedAt": "…", … }
 ```
 
-`GET /api/network` (abridged):
+## 5. Limitations
 
-```json
-{
-  "kpis": { "monitoredSegments": 6, "activeLeakAlerts": 2, "sensorFaults": 0, "totalLossLph": 186766, "nrwCostInrPerDay": 201707, "wastedEnergyKwhPerDay": 2913.55 },
-  "junctions": [
-    { "id": "J1", "parent": "S1", "children": ["S2", "S4"], "inflowLps": 354.2, "childInflowLps": 341.25, "expectedOfftakeLps": 13.2, "residualLps": -0.25, "balanced": true }
-  ]
-}
-```
-
-## 9. Assumptions & limitations
-
-- Telemetry is simulated. Real deployments need per-site calibration of baselines, thresholds and wave speed (which depends on pipe material and diameter).
-- Weights and thresholds are rule-based expert settings, not fitted to field data.
-- Pressure effects of a leak are applied to the leaking segment only. Downstream pressure coupling is not modelled.
-- The SMA adds about 2 readings (≈ 10 min) of lag. This is the price of noise rejection, and the replay chart shows it.
-- A manual reading updates one segment only. It does not propagate through the network, so it can unbalance a junction (by design: that is what a disagreeing meter looks like).
-- Single-user, no authentication: this is a local demo tool.
+- The hydraulic and acoustic models are simplified, monotonic engineering approximations, chosen for teaching clarity rather than full transient (water-hammer) simulation.
+- Wave speed depends on pipe material and diameter; 1200 m/s is typical for ductile iron.
+- The ML model is trained only on synthetic data from this model; field use would need real labelled data.
+- Acoustic waves are drawn in slow motion; the labelled arrival times are the real-speed values.

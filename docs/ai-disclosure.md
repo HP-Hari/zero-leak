@@ -2,16 +2,12 @@
 
 | Tool | Used for |
 |---|---|
-| **Google Gemini** | Turning the Challenge 03 brief into the written specification (`zero_leak_complete_specification_claude_prompt.md`): stack, schema, scoring formula, API contract and UI layout. |
-| **Anthropic Claude (Claude Code, Opus model)** | Reviewing that specification, proposing changes (burst vs critical classification by onset rate, balanced network baselines, realistic acoustic delays, metering tolerance on loss), and generating and refactoring the backend, frontend, tests and documentation. |
-
-## What the team decided
-
-The team chose the feature set: acoustic pinpoint, time-to-critical countdown, sensor-fault cross-validation, junction mass balance, NRW cost and valve isolation. The team also reviewed and approved each change the AI proposed before implementation. The changes are recorded under "Deviation from the brief" in `architecture.md`.
+| **Google Gemini** | Drafting the written challenge specification (please confirm or edit this line). |
+| **Anthropic Claude (Claude Code)** | Generating the shared physics/formula engine, dataset generator, Random Forest implementation, Express API, React/Canvas front end, tests and documentation, from the team's specification. |
 
 ## How generated work was verified
 
-- **Maths:** unit tests in `backend/tests/algorithm.test.ts` reproduce the spec's worked example (score 69) and the band edges (34/35/69/70). They also check the sensor-fault rule, burst-vs-slow-climb onset detection, the leak-distance formula, the trend slope / countdown, and the exact wording of every reason string.
-- **API:** `backend/tests/api.test.ts` runs the real Express app against a temporary SQLite file. It covers seeded classification, the live burst, the gradual-leak escalation sequence, the sensor fault, persistence across a simulated server restart (crew status and valve state), valve isolation of downstream pipes, 400/404 handling for eight kinds of invalid input plus malformed JSON, junction balance and valve isolation.
-- **UI:** the light-mode city map was driven end to end in a headless browser: pan/zoom, pipe popover and its actions, Trigger Burst, valve close → saving pill, Dispatch Repair Crew → truck → repair, signal drawer replay, the Inject Sensor Reading modal (HTTP 400 shown inline), and header layout at 1366 / 1600 / 1920 px. Screenshots were reviewed for overlaps.
-- All data is synthetic. No personal or real utility data was given to any AI tool.
+- **Formulas:** unit tests check the 5-point SMA, the exact score formula, the acoustic time-of-arrival relation and its inversion, and that each of the four storyboard chapters produces its required label (including a slowly growing crack that becomes CRITICAL rather than BURST).
+- **ML:** tests check that the dataset is balanced, deterministic per seed and 6-dimensional; that the forest learns a toy problem perfectly; and that it generalises to held-out physics samples (> 95%). Test-set accuracy, the confusion matrix and feature importances are shown in the app, computed on 800 held-out samples rather than the training data.
+- **API:** tests cover model serving (4,000 / 3,200 / 800), retraining, prediction, persistence of runs and the model across a restart, and 400/404 responses for malformed input.
+- **UI:** the lab was driven end to end in a headless browser through all four chapters. Physics and ML agreed on NORMAL, GRADUAL_LEAK, SUDDEN_BURST and SENSOR_FAULT. Also covered: click-to-place breach (pinpoint error < 1 m), retraining and saving runs. Screenshots were reviewed for layout problems.
