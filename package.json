@@ -1,0 +1,15 @@
+{
+  "name": "zero-leak",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Zero Leak — water pipeline leak detection from acoustic and flow signals",
+  "scripts": {
+    "install:all": "npm install && npm --prefix backend install && npm --prefix frontend install",
+    "dev": "concurrently -n api,web -c cyan,magenta \"npm --prefix backend run dev\" \"npm --prefix frontend run dev\"",
+    "test": "npm --prefix backend test",
+    "build": "npm --prefix frontend run build"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.0"
+  }
+}
