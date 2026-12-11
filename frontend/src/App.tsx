@@ -157,11 +157,11 @@ export default function App() {
       {error && <div className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 ring-1 ring-red-200">{error}</div>}
 
       {/* Row 1: zone view + ranked queue */}
-      <section className="grid gap-3 xl:h-[470px] xl:grid-cols-12">
-        <div className="xl:col-span-7 xl:h-full">
-          <ZoneView segments={net.segments} verdicts={net.verdicts} selectedId={net.selectedId} inspected={inspected} lastAlertAt={net.lastAlertAt} onSelect={net.select} />
+      <section className="grid gap-3 xl:grid-cols-12">
+        <div className="xl:col-span-7">
+          <ZoneView segments={net.segments} verdicts={net.verdicts} selectedId={net.selectedId} inspected={inspected} lastAlertAt={net.lastAlertAt} playing={net.playing} onSelect={net.select} />
         </div>
-        <div className="h-[470px] xl:col-span-5 xl:h-full">
+        <div className="h-[520px] xl:col-span-5 xl:h-auto">
           <InspectionQueue segments={net.segments} verdicts={net.verdicts} selectedId={net.selectedId} inspected={inspected} onSelect={net.select} onInspect={inspect} />
         </div>
       </section>

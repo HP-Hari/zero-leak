@@ -31,7 +31,7 @@ On top of the brief, a trained **Random Forest** gives each segment a verdict (N
 | Part | What it does |
 |---|---|
 | **Header** | Play / Pause, demo scenarios, the model accuracy badge (opens **Model quality**: accuracy, precision, recall, F1, what it got right and wrong, what it pays attention to), **Retrain ML Model** |
-| **Zone View** | 6 segment tiles grouped by zone. Click one to open it below. New alerts pulse and pop a toast |
+| **Zone View** | All 6 pipelines drawn live, grouped by zone: flowing water, a crack with wet soil, a burst jet, or a drifting gauge, plus verdict and leak score. Click one to open its detailed cutaway below. New alerts pulse and pop a toast |
 | **Inspection Queue** | Alerts only, ranked by urgency, with ML verdict + confidence, recommended action ("Dispatch a crew now: dig ≈ 320 m from sensor A", "Schedule an inspection", "Recalibrate the pressure sensor (no digging)"), leak score and signal chips |
 | **Cutaway view** (selected segment) | Realistic buried water main: road, soil, gravel trench, iron pipe with flanges, pump, pressure gauges, flowmeters and hydrophones. Flowing water; a crack seeps and soaks the soil, a burst blows a jet through the road; leak noise travels to both sensors; the estimated vs actual leak position is marked. Click the pipe or use the sliders to create your own leak (sandbox); **Repair segment** fixes just that pipe |
 | **ML Diagnosis** | What the model says, how confident it is, a one-line explanation, the action, the estimated leak location, the signals behind the alert, and the probability of each outcome |

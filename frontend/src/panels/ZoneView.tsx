@@ -2,6 +2,7 @@ import { LayoutGrid } from 'lucide-react';
 import type { SegmentState } from '../../../shared/network.ts';
 import type { MlVerdict } from '../lab/useNetwork';
 import { BAR_COLOR, LabelBadge } from '../labels';
+import MiniPipe from './MiniPipe';
 
 interface Props {
   segments: SegmentState[];
@@ -9,32 +10,22 @@ interface Props {
   selectedId: string;
   inspected: Record<string, boolean>;
   lastAlertAt: Record<string, number>;
+  playing: boolean;
   onSelect: (id: string) => void;
 }
 
 const ZONES = ['Zone A', 'Zone B', 'Zone C'] as const;
 const ZONE_NOTE: Record<string, string> = { 'Zone A': 'North district', 'Zone B': 'Central & south', 'Zone C': 'West & old town' };
 
-function Sparkline({ values, color }: { values: number[]; color: string }) {
-  const v = values.slice(-80);
-  if (v.length < 2) return <svg className="h-7 w-full" />;
-  const pts = v.map((y, i) => `${(i / (v.length - 1)) * 100},${28 - (Math.min(100, y) / 100) * 26}`).join(' ');
-  return (
-    <svg viewBox="0 0 100 28" preserveAspectRatio="none" className="h-7 w-full" aria-hidden>
-      <polyline points={pts} fill="none" stroke={color} strokeWidth={1.8} vectorEffect="non-scaling-stroke" />
-    </svg>
-  );
-}
-
-export default function ZoneView({ segments, verdicts, selectedId, inspected, lastAlertAt, onSelect }: Props) {
+export default function ZoneView({ segments, verdicts, selectedId, inspected, lastAlertAt, playing, onSelect }: Props) {
   const now = Date.now();
   return (
     <section className="card flex h-full flex-col p-4" aria-label="Zone view">
       <header className="mb-3 flex items-center justify-between">
         <h2 className="inline-flex items-center gap-2 text-sm font-semibold text-slate-900">
-          <LayoutGrid size={16} className="text-blue-600" /> Network · Zone View
+          <LayoutGrid size={16} className="text-blue-600" /> Network · 6 Pipelines by Zone
         </h2>
-        <span className="text-[11px] text-slate-500">6 segments · live every 250 ms · click a segment to open it</span>
+        <span className="text-[11px] text-slate-500">each pipe is live · click one to open its detailed view</span>
       </header>
       <div className="grid flex-1 grid-cols-1 gap-3 md:grid-cols-3">
         {ZONES.map((z) => (
@@ -77,7 +68,9 @@ export default function ZoneView({ segments, verdicts, selectedId, inspected, la
                         <LabelBadge label={label} />
                         {v && <span className="text-[11px] text-slate-500 tabular-nums">{Math.round(v.confidence * 100)}% sure</span>}
                       </div>
-                      <Sparkline values={s.history.map((h) => h.score)} color={color} />
+                      <div className="mt-2">
+                        <MiniPipe params={s.params} color={color} playing={playing} />
+                      </div>
                     </button>
                   );
                 })}
